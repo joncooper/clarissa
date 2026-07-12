@@ -1,0 +1,86 @@
+# Setup
+
+Three one-time setups (Slack app, Google OAuth, env), then run it.
+
+## 1. Slack app
+
+1. Go to https://api.slack.com/apps → **Create New App** → **From a manifest** → pick your workspace → paste (JSON tab):
+
+```json
+{
+  "display_information": {
+    "name": "clarissa",
+    "description": "Email triage and research assistant",
+    "background_color": "#4a154b"
+  },
+  "features": {
+    "bot_user": { "display_name": "clarissa", "always_online": true }
+  },
+  "oauth_config": {
+    "scopes": {
+      "bot": ["chat:write", "reactions:read", "channels:history", "groups:history", "im:history"]
+    }
+  },
+  "settings": {
+    "event_subscriptions": {
+      "bot_events": ["message.channels", "message.groups", "message.im", "reaction_added"]
+    },
+    "interactivity": { "is_enabled": true },
+    "socket_mode_enabled": true,
+    "org_deploy_enabled": false,
+    "token_rotation_enabled": false
+  }
+}
+```
+
+2. **Basic Information → App-Level Tokens → Generate**: name it `socket`, scope `connections:write`. Copy the `xapp-…` token → `SLACK_APP_TOKEN`.
+3. **Install App** (sidebar) → install to workspace. Copy the **Bot User OAuth Token** (`xoxb-…`) → `SLACK_BOT_TOKEN`.
+4. Create a channel for it (e.g. `#clarissa`), then `/invite @clarissa` there. Channel details → copy the **Channel ID** (`C…`) → `SLACK_CHANNEL`. A private channel works (that's what `groups:history` is for).
+
+## 2. Google / Gmail (read-only)
+
+1. https://console.cloud.google.com → new project (e.g. `clarissa`).
+2. **APIs & Services → Library** → enable **Gmail API**.
+3. **OAuth consent screen** → External → app name `clarissa`, your email everywhere → add yourself under **Test users**. (Stays in "testing" mode forever; that's fine for one user.)
+4. **Credentials → Create Credentials → OAuth client ID** → application type **Desktop app**. Copy client ID and secret → `GMAIL_CLIENT_ID` / `GMAIL_CLIENT_SECRET`.
+   Desktop-app clients allow the `http://localhost:43110/oauth2callback` loopback redirect without registering it.
+5. In Gmail, create the label you want watched (e.g. `clarissa`) → `GMAIL_LABEL`. Add Gmail filters to auto-apply it, or drag mail there manually.
+
+## 3. Env + first run
+
+```sh
+cd ~/src/clarissa
+cp envrc.example .envrc   # fill in the values above
+direnv allow
+bun install
+bun run auth:gmail        # one-time browser consent; token → state/gmail-token.json
+bun run smoke:triage      # optional: proves the model path works
+bun start
+```
+
+First poll cycle marks everything already in the label as seen without notifying (no history flood). After that: label an email, wait for the next cycle (or restart), and it should show up in the channel.
+
+## 4. Run it under launchd
+
+```sh
+mkdir -p logs
+cp launchd/ai.clarissa.plist ~/Library/LaunchAgents/
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ai.clarissa.plist
+
+# watch
+tail -f logs/clarissa.log
+# status
+launchctl print gui/$(id -u)/ai.clarissa | head -20
+# stop / start
+launchctl bootout gui/$(id -u)/ai.clarissa
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ai.clarissa.plist
+```
+
+`KeepAlive` restarts it on crash and on reboot. The plist runs through `direnv exec`, so `.envrc` is the single source of secrets.
+
+## Notes
+
+- **Read-only guarantee**: the OAuth scope is `gmail.readonly`; nothing in this codebase can write to Gmail regardless of what any model does.
+- **Tool approvals**: research sessions can only use WebSearch/WebFetch, and each call posts Approve/Deny buttons in the thread. Unanswered requests deny after `APPROVAL_TIMEOUT_MIN` (default 10m). "Approve all" is scoped to that one thread.
+- **Tuning**: 👍/👎 a notification, or reply in its thread with feedback ("stop showing me these"). Both rewrite `state/taste.md` — you can also just edit that file.
+- **Audit trail**: every verdict and feedback event is appended to `state/decisions.jsonl`.

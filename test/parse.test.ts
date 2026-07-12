@@ -1,0 +1,75 @@
+import { describe, expect, test } from "bun:test";
+import { parseVerdicts } from "../src/triage";
+import { decodeB64Url, htmlToText } from "../src/gmail";
+import { chunkText, escapeMrkdwn, mdToMrkdwn, truncate } from "../src/slackfmt";
+
+describe("parseVerdicts", () => {
+  test("plain JSON array", () => {
+    const out = parseVerdicts(
+      '[{"id":"a","interesting":true,"reason":"human","confidence":0.9}]',
+      ["a"],
+    );
+    expect(out).toEqual([{ id: "a", interesting: true, reason: "human", confidence: 0.9 }]);
+  });
+
+  test("fenced output with prose around it", () => {
+    const text = 'Here you go:\n```json\n[{"id":"a","interesting":false,"reason":"spam","confidence":1}]\n```\nDone.';
+    const out = parseVerdicts(text, ["a"]);
+    expect(out[0]?.interesting).toBe(false);
+  });
+
+  test("missing ids get a safe default", () => {
+    const out = parseVerdicts('[{"id":"a","interesting":true,"reason":"x","confidence":0.5}]', ["a", "b"]);
+    expect(out).toHaveLength(2);
+    expect(out[1]).toMatchObject({ id: "b", interesting: false, confidence: 0 });
+  });
+
+  test("clamps confidence and coerces junk", () => {
+    const out = parseVerdicts('[{"id":"a","interesting":true,"reason":7,"confidence":9}]', ["a"]);
+    expect(out[0]?.confidence).toBe(1);
+    expect(out[0]?.reason).toBe("(no reason given)");
+  });
+
+  test("throws when there is no array", () => {
+    expect(() => parseVerdicts("sorry, I cannot", ["a"])).toThrow();
+  });
+});
+
+describe("gmail body extraction", () => {
+  test("decodeB64Url handles url-safe alphabet", () => {
+    const encoded = Buffer.from("hello?>", "utf8").toString("base64url");
+    expect(decodeB64Url(encoded)).toBe("hello?>");
+  });
+
+  test("htmlToText strips tags, styles, entities", () => {
+    const html =
+      "<html><style>.a{color:red}</style><body><h1>Hi&nbsp;Jon</h1><p>Line one</p><p>A &amp; B &lt;ok&gt;</p><script>evil()</script></body></html>";
+    const text = htmlToText(html);
+    expect(text).toContain("Hi Jon");
+    expect(text).toContain("A & B <ok>");
+    expect(text).not.toContain("evil");
+    expect(text).not.toContain("color:red");
+    expect(text).not.toContain("<p>");
+  });
+});
+
+describe("slackfmt", () => {
+  test("mdToMrkdwn converts headers, bold, bullets, links", () => {
+    const out = mdToMrkdwn("## Title\n**bold** and [link](https://x.test/a)\n- item");
+    expect(out).toBe("*Title*\n*bold* and <https://x.test/a|link>\n• item");
+  });
+
+  test("chunkText respects max and keeps content", () => {
+    const para = "word ".repeat(300).trim();
+    const text = [para, para, para].join("\n\n");
+    const chunks = chunkText(text, 2000);
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const c of chunks) expect(c.length).toBeLessThanOrEqual(2000);
+    expect(chunks.join(" ").replace(/\s+/g, " ")).toBe(text.replace(/\s+/g, " "));
+  });
+
+  test("truncate and escapeMrkdwn", () => {
+    expect(truncate("abcdef", 4)).toBe("abc…");
+    expect(escapeMrkdwn("a<b>&c")).toBe("a&lt;b&gt;&amp;c");
+  });
+});

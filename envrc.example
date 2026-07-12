@@ -1,0 +1,21 @@
+# Copy to .envrc, fill in, then `direnv allow`.
+# (.envrc is gitignored globally — never commit the real one.)
+
+# --- Slack (from your app's config page; see docs/SETUP.md) ---
+export SLACK_BOT_TOKEN=xoxb-...
+export SLACK_APP_TOKEN=xapp-...
+# Channel clarissa lives in (channel ID, not name — e.g. C0123456789)
+export SLACK_CHANNEL=C...
+
+# --- Gmail (OAuth desktop-app client from your GCP project) ---
+export GMAIL_CLIENT_ID=....apps.googleusercontent.com
+export GMAIL_CLIENT_SECRET=...
+# Label to watch (Gmail label name, exactly as shown in Gmail)
+export GMAIL_LABEL=clarissa
+
+# --- Tuning (all optional; defaults shown) ---
+# export POLL_INTERVAL_MIN=15
+# export TRIAGE_MODEL=claude-haiku-4-5
+# export RESEARCH_MODEL=            # empty = your Claude Code default
+# export APPROVAL_TIMEOUT_MIN=10    # unanswered tool approvals auto-deny
+# export RESEARCH_TIMEOUT_MIN=30

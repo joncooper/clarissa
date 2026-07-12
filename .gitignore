@@ -1,0 +1,16 @@
+# deps
+node_modules/
+
+# secrets & local env (also blocked by global hooks, belt and braces)
+.envrc
+.env*
+
+# runtime state — taste.md is tracked, the rest is local
+state/*
+!state/taste.md
+
+# logs
+logs/
+*.log
+
+.DS_Store

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>ai.clarissa</string>
+
+  <!-- zsh login shell so PATH has bun/direnv; direnv exec loads .envrc -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string>
+    <string>-lc</string>
+    <string>cd /Users/jdc/src/clarissa &amp;&amp; exec direnv exec . bun run src/main.ts</string>
+  </array>
+
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>15</integer>
+
+  <key>StandardOutPath</key>
+  <string>/Users/jdc/src/clarissa/logs/clarissa.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/jdc/src/clarissa/logs/clarissa.err.log</string>
+</dict>
+</plist>

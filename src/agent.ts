@@ -1,0 +1,111 @@
+// Thin wrapper around the Claude Agent SDK. All model calls go through here.
+// Hermetic on purpose: settingSources [] means no user/project settings, no
+// CLAUDE.md, no skills, and no pre-approved permission rules — every tool call
+// routes through the canUseTool gate we pass in.
+import fs from "node:fs";
+import path from "node:path";
+import { query, type CanUseTool } from "@anthropic-ai/claude-agent-sdk";
+import { logErr } from "./log";
+
+export type AgentRunOpts = {
+  prompt: string;
+  systemPrompt?: string;
+  model?: string;
+  /** Exact tool surface. [] = a pure text call, no tools at all. */
+  tools: string[];
+  canUseTool?: CanUseTool;
+  resume?: string;
+  maxTurns?: number;
+  timeoutMs?: number;
+  cwd?: string;
+  onSessionId?: (id: string) => void;
+};
+
+export type AgentRunResult = {
+  text: string;
+  sessionId: string | null;
+  isError: boolean;
+  errorSubtype?: string;
+};
+
+/** canUseTool that refuses everything — used for no-tools calls as belt and braces. */
+export const denyAllTools: CanUseTool = async (toolName) => ({
+  behavior: "deny",
+  message: `Tool ${toolName} is not available in this context.`,
+});
+
+export async function runAgent(o: AgentRunOpts): Promise<AgentRunResult> {
+  if (o.cwd) fs.mkdirSync(o.cwd, { recursive: true });
+
+  const q = query({
+    prompt: o.prompt,
+    options: {
+      model: o.model,
+      tools: o.tools,
+      canUseTool: o.canUseTool ?? denyAllTools,
+      permissionMode: "default",
+      settingSources: [],
+      systemPrompt: o.systemPrompt,
+      resume: o.resume,
+      maxTurns: o.maxTurns,
+      cwd: o.cwd,
+    },
+  });
+
+  let timedOut = false;
+  const timer = o.timeoutMs
+    ? setTimeout(() => {
+        timedOut = true;
+        void q.interrupt().catch(() => {});
+      }, o.timeoutMs)
+    : null;
+
+  let sessionId: string | null = null;
+  let lastAssistantText = "";
+  let result: AgentRunResult | null = null;
+
+  try {
+    for await (const message of q) {
+      if (message.type === "system" && message.subtype === "init") {
+        sessionId = message.session_id;
+        o.onSessionId?.(message.session_id);
+      } else if (message.type === "assistant") {
+        const text = message.message.content
+          .flatMap((b) => (b.type === "text" ? [b.text] : []))
+          .join("\n");
+        if (text.trim()) lastAssistantText = text;
+      } else if (message.type === "result") {
+        if (message.subtype === "success") {
+          result = { text: message.result, sessionId, isError: false };
+        } else {
+          result = {
+            text: lastAssistantText,
+            sessionId,
+            isError: true,
+            errorSubtype: message.subtype,
+          };
+        }
+      }
+    }
+  } catch (err) {
+    logErr("agent", "query stream failed", err);
+    return { text: lastAssistantText, sessionId, isError: true, errorSubtype: "stream_error" };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+
+  if (result) {
+    if (timedOut) result.errorSubtype = result.errorSubtype ?? "timeout";
+    return result;
+  }
+  return {
+    text: lastAssistantText,
+    sessionId,
+    isError: true,
+    errorSubtype: timedOut ? "timeout" : "no_result",
+  };
+}
+
+export function agentWorkspaceDir(stateDir: string): string {
+  return path.join(stateDir, "agent-home");
+}
