@@ -4,15 +4,17 @@
 // routes through the canUseTool gate we pass in.
 import fs from "node:fs";
 import path from "node:path";
-import { query, type CanUseTool } from "@anthropic-ai/claude-agent-sdk";
+import { query, type CanUseTool, type McpServerConfig } from "@anthropic-ai/claude-agent-sdk";
 import { logErr } from "./log";
 
 export type AgentRunOpts = {
   prompt: string;
   systemPrompt?: string;
   model?: string;
-  /** Exact tool surface. [] = a pure text call, no tools at all. */
+  /** Exact built-in tool surface. [] = no built-in tools. */
   tools: string[];
+  /** In-process (or external) MCP servers providing additional tools. */
+  mcpServers?: Record<string, McpServerConfig>;
   canUseTool?: CanUseTool;
   resume?: string;
   maxTurns?: number;
@@ -46,6 +48,7 @@ export async function runAgent(o: AgentRunOpts): Promise<AgentRunResult> {
     options: {
       model: o.model,
       tools: o.tools,
+      mcpServers: o.mcpServers,
       canUseTool: o.canUseTool ?? denyAllTools,
       permissionMode: "default",
       settingSources: [],

@@ -13,6 +13,8 @@ export type Config = {
   approvalTimeoutMin: number;
   researchTimeoutMin: number;
   stateDir: string;
+  exaApiKey: string | undefined;
+  perplexityApiKey: string | undefined;
 };
 
 type Group = "slack" | "gmail";
@@ -43,6 +45,8 @@ export function loadConfig(need: Group[] = ["slack", "gmail"]): Config {
     approvalTimeoutMin: num("APPROVAL_TIMEOUT_MIN", 10),
     researchTimeoutMin: num("RESEARCH_TIMEOUT_MIN", 30),
     stateDir: process.env.STATE_DIR || path.resolve(import.meta.dir, "../state"),
+    exaApiKey: process.env.EXA_API_KEY || undefined,
+    perplexityApiKey: process.env.PERPLEXITY_API_KEY || undefined,
   };
 }
 

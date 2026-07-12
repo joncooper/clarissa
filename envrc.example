@@ -13,6 +13,12 @@ export GMAIL_CLIENT_SECRET=...
 # Label to watch (Gmail label name, exactly as shown in Gmail)
 export GMAIL_LABEL=clarissa
 
+# --- Research providers ---
+# Required for research runs (search + read_page): https://dashboard.exa.ai
+export EXA_API_KEY=...
+# Optional: enables the quick_answer tool (Perplexity Sonar)
+# export PERPLEXITY_API_KEY=pplx-...
+
 # --- Tuning (all optional; defaults shown) ---
 # export POLL_INTERVAL_MIN=15
 # export TRIAGE_MODEL=claude-haiku-4-5

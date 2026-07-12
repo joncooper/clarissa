@@ -1,6 +1,6 @@
 # Setup
 
-Three one-time setups (Slack app, Google OAuth, env), then run it.
+Three one-time setups (Slack app, Google OAuth, env + research keys), then run it.
 
 ## 1. Slack app
 
@@ -57,7 +57,18 @@ Already created the app with an older manifest? **App Manifest** page → paste 
    Desktop-app clients allow the `http://localhost:43110/oauth2callback` loopback redirect without registering it.
 5. In Gmail, create the label you want watched (e.g. `clarissa`) → `GMAIL_LABEL`. Add Gmail filters to auto-apply it, or drag mail there manually.
 
-## 3. Env + first run
+## 3. Research provider keys
+
+Research sessions have no generic web access — all search/fetch goes through
+Exa (and optionally Perplexity), so the daemon's egress is a short, fixed
+list of APIs.
+
+1. **Exa** (required for research): create a key at https://dashboard.exa.ai → `EXA_API_KEY`. Pay-as-you-go is fine at personal volume.
+2. **Perplexity** (optional, enables the `quick_answer` tool): API settings at https://www.perplexity.ai/settings/api → `PERPLEXITY_API_KEY`. Without it the tool simply isn't offered.
+
+Triage and taste updates never touch these — they're tool-less. If `EXA_API_KEY` is missing, research runs say so in the thread instead of starting.
+
+## 4. Env + first run
 
 ```sh
 cd ~/src/clarissa
@@ -71,7 +82,7 @@ bun start
 
 First poll cycle marks everything already in the label as seen without notifying (no history flood). After that: label an email, wait for the next cycle (or restart), and it should show up in the channel.
 
-## 4. Run it under launchd
+## 5. Run it under launchd
 
 ```sh
 mkdir -p logs
@@ -92,6 +103,7 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ai.clarissa.plist
 ## Notes
 
 - **Read-only guarantee**: the OAuth scope is `gmail.readonly`; nothing in this codebase can write to Gmail regardless of what any model does.
-- **Tool approvals**: research sessions can only use WebSearch/WebFetch, and each call posts Approve/Deny buttons in the thread. Unanswered requests deny after `APPROVAL_TIMEOUT_MIN` (default 10m). "Approve all" is scoped to that one thread.
+- **Tool approvals**: research sessions get exactly three tools — `search` and `quick_answer` run freely (a query can only reach the provider) and every action is traced in the thread; `read_page` posts Approve/Deny buttons and only accepts URLs that came back from search results or appeared verbatim in the email (enforced in code, so an injected URL can't smuggle appended data). Unanswered approvals deny after `APPROVAL_TIMEOUT_MIN` (default 10m). "Approve all" is scoped to that one thread.
+- **Egress**: the daemon talks to Anthropic, Slack, Google (readonly), Exa, and optionally Perplexity. Nothing fetches arbitrary URLs from your machine.
 - **Tuning**: 👍/👎 a notification, or reply in its thread with feedback ("stop showing me these"). Both rewrite `state/taste.md` — you can also just edit that file.
 - **Audit trail**: every verdict and feedback event is appended to `state/decisions.jsonl`.

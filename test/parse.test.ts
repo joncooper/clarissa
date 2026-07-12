@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { parseVerdicts } from "../src/triage";
 import { splitReport } from "../src/research";
+import { extractUrls, formatResults, normalizeUrl } from "../src/research-tools";
 import { decodeB64Url, htmlToText } from "../src/gmail";
 import { chunkText, escapeMrkdwn, mdToMrkdwn, truncate } from "../src/slackfmt";
 
@@ -75,6 +76,42 @@ describe("gmail body extraction", () => {
     expect(text).not.toContain("evil");
     expect(text).not.toContain("color:red");
     expect(text).not.toContain("<p>");
+  });
+});
+
+describe("research-tools helpers", () => {
+  test("normalizeUrl strips trailing punctuation and slashes", () => {
+    expect(normalizeUrl("https://a.test/x.")).toBe("https://a.test/x");
+    expect(normalizeUrl("https://a.test/x/")).toBe("https://a.test/x");
+    expect(normalizeUrl("https://a.test/x?q=1,")).toBe("https://a.test/x?q=1");
+    expect(normalizeUrl("  https://a.test ")).toBe("https://a.test");
+  });
+
+  test("extractUrls pulls normalized links out of email text", () => {
+    const urls = extractUrls(
+      "See https://example.com/report. Also (https://foo.test/a/) and <https://bar.test/x?y=2>.",
+    );
+    expect(urls).toEqual(
+      new Set(["https://example.com/report", "https://foo.test/a", "https://bar.test/x?y=2"]),
+    );
+  });
+
+  test("extractUrls: allowlist membership matches re-normalized URLs", () => {
+    const urls = extractUrls("link: https://site.test/page/");
+    expect(urls.has(normalizeUrl("https://site.test/page"))).toBe(true);
+    expect(urls.has(normalizeUrl("https://site.test/page?leak=secret"))).toBe(false);
+  });
+
+  test("formatResults renders numbered results and handles empty", () => {
+    expect(formatResults([])).toBe("No results.");
+    const out = formatResults([
+      { title: "Acme raises B", url: "https://n.test/1", publishedDate: "2026-05-01T00:00:00Z", text: "Acme  raised   $40M" },
+      { url: "https://n.test/2" },
+    ]);
+    expect(out).toContain("1. Acme raises B (2026-05-01)");
+    expect(out).toContain("https://n.test/1");
+    expect(out).toContain("Acme raised $40M");
+    expect(out).toContain("2. (untitled)");
   });
 });
 

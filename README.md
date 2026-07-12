@@ -18,8 +18,10 @@ internet: no webhook URL, no tunnel, no cloud.
 poll:      timer (15m) → gmail fetch (one label, readonly scope) → triage (no-tools haiku call)
            → interesting? → Slack message (summary + why)
 research:  👍 a notification (or reply with a question) → Agent SDK session in that thread
-           → live trace underneath: progress notes, every tool call as
-             Approve/Deny buttons (auto-approved ones still shown)
+           → tools: search (Exa) · read_page (Exa contents) · quick_answer (Perplexity, optional)
+           → live trace underneath: progress notes + every tool call
+             (searches run freely and are logged; page reads = Approve/Deny buttons,
+              and only URLs that came from search results or the email are fetchable)
            → long answers land as a Slack canvas; the thread gets highlights + link
            → follow-ups in the thread resume the same session
 feedback:  👍 also counts as "more like this"; 👎 = "fewer like this"; either
@@ -40,10 +42,16 @@ Built so prompt injection has nowhere to go:
   email to abuse; read-only is enforced by Google, not by model behavior.
 - **Triage is tool-less.** The classifier call has zero tools; a hostile
   email can at worst mis-rank itself.
-- **Research is human-gated.** Sessions get WebSearch/WebFetch only, and
-  every call posts the exact query/URL with Approve/Deny buttons in the
-  thread. Unanswered requests deny on timeout. "Approve all" is scoped to a
-  single thread.
+- **Research has no generic web access.** Sessions get exactly three tools,
+  implemented in this repo, with all policy in deterministic code: `search`
+  and `quick_answer` run freely (a query can only reach the provider);
+  `read_page` needs per-call approval in the thread and rejects any URL that
+  didn't come back from a search result or appear verbatim in the email — so
+  an injected URL can't smuggle appended data out. Unanswered approvals deny
+  on timeout; "approve all" is scoped to a single thread.
+- **Short, fixed egress.** The daemon talks to Anthropic, Slack, Google
+  (readonly), Exa, and optionally Perplexity. Nothing fetches arbitrary URLs
+  from your machine — firewall-able if you want the paranoid tier.
 - **Hermetic agent runs.** The SDK is invoked with no user settings, skills,
   or CLAUDE.md, so nothing from your Claude Code environment leaks into
   sessions that read untrusted email/web content.
@@ -54,6 +62,7 @@ Built so prompt injection has nowhere to go:
   installed and logged in (the Agent SDK drives it)
 - A Slack workspace where you can create an app; a Google Cloud project
   (free) for the Gmail OAuth client
+- An [Exa](https://exa.ai) API key for research; Perplexity key optional
 - macOS for the included launchd daemonization; the daemon itself is plain Bun
 
 ## Run
@@ -78,9 +87,10 @@ a fresh install doesn't flood the channel.
 src/main.ts       daemon: bolt socket-mode app + poll timer + event routing
 src/poll.ts       fetch → triage → notify
 src/triage.ts     no-tools verdict call + reply router (feedback vs research)
-src/research.ts   per-thread agent sessions (progress → highlights → artifact)
-src/artifact.ts   full reports as Slack canvases (file-upload fallback)
-src/approval.ts   canUseTool → Slack buttons (the HITL gate + action trace)
+src/research.ts     per-thread agent sessions (progress → highlights → artifact)
+src/research-tools.ts search/read_page/quick_answer façade + URL allowlist policy
+src/artifact.ts     full reports as Slack canvases (file-upload fallback)
+src/approval.ts     Approve/Deny buttons + action-trace lines
 src/taste.ts      feedback → rewrite taste.md
 src/gmail.ts      readonly Gmail client + body extraction
 src/agent.ts      Agent SDK wrapper (hermetic)
