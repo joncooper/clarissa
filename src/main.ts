@@ -7,7 +7,7 @@ import { GmailReader, hasToken } from "./gmail";
 import { registerApprovalActions } from "./approval";
 import { classifyReply, tastePath } from "./triage";
 import { applyFeedback } from "./taste";
-import { runResearch } from "./research";
+import { DEFAULT_BRIEF, runResearch } from "./research";
 import { pollOnce } from "./poll";
 import { log, logErr } from "./log";
 
@@ -45,7 +45,8 @@ const auth = await app.client.auth.test();
 const botUserId = auth.user_id ?? "";
 registerApprovalActions(app);
 
-// 👍 / 👎 on a notification → taste feedback.
+// 👍 = "worth my attention": kick off research in the thread + silent positive
+// taste signal. 👎 = pure taste feedback.
 app.event("reaction_added", async ({ event }) => {
   if (event.item.type !== "message" || event.item.channel !== cfg.slackChannel) return;
   if (event.user === botUserId) return;
@@ -57,11 +58,23 @@ app.event("reaction_added", async ({ event }) => {
   // Handlers return fast; real work runs detached so Socket Mode acks promptly.
   void (async () => {
     const email = await gmail.getEmail(row.email_id);
+    if (signal === "up") {
+      // Reinforce taste quietly; the research thread itself is the ack.
+      void applyFeedback(cfg, {
+        emailId: row.email_id,
+        from: email.from,
+        subject: email.subject,
+        signal: "up",
+      }).catch((err) => logErr("feedback", "taste update from 👍 failed", err));
+      if (row.session_id) return; // already engaged in this thread; nothing to kick off
+      await runResearch({ app, cfg, store }, row, DEFAULT_BRIEF, email);
+      return;
+    }
     const ack = await applyFeedback(cfg, {
       emailId: row.email_id,
       from: email.from,
       subject: email.subject,
-      signal,
+      signal: "down",
     });
     await app.client.chat.postMessage({
       channel: cfg.slackChannel,
@@ -94,7 +107,7 @@ app.event("message", async ({ event }) => {
       await app.client.chat.postMessage({
         channel: cfg.slackChannel,
         thread_ts: m.ts,
-        text: "I work inside email threads — reply under one of my 📬 notifications to give feedback or ask for research.",
+        text: "I work inside email threads — 👍 a 📬 notification to have me dig in, 👎 for fewer like it, or reply under one with a question.",
       });
     }
     return;

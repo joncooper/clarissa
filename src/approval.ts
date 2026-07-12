@@ -49,14 +49,24 @@ export function makeApprovalGate(deps: {
   getAutoApprove: () => boolean;
   setAutoApprove: () => void;
 }): CanUseTool {
+  const postLine = (text: string) =>
+    deps.app.client.chat
+      .postMessage({ channel: deps.channel, thread_ts: deps.threadTs, text, unfurl_links: false })
+      .catch((err) => logErr("approval", "failed to post action line", err));
+
   return async (toolName, input, opts) => {
     if (!RESEARCH_TOOLS.has(toolName)) {
+      void postLine(`⛔ ${describeToolCall(toolName, input)} — blocked (not permitted here)`);
       return {
         behavior: "deny",
         message: `${toolName} is not permitted in clarissa research sessions. Use WebSearch/WebFetch, or finish with what you have.`,
       };
     }
-    if (deps.getAutoApprove()) return { behavior: "allow" };
+    if (deps.getAutoApprove()) {
+      // Still show the action so the thread stays a complete trace.
+      void postLine(`⚙️ ${describeToolCall(toolName, input)} — auto-approved`);
+      return { behavior: "allow" };
+    }
 
     const requestId = crypto.randomUUID();
     const desc = describeToolCall(toolName, input);

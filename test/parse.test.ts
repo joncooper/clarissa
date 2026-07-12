@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { parseVerdicts } from "../src/triage";
+import { splitReport } from "../src/research";
 import { decodeB64Url, htmlToText } from "../src/gmail";
 import { chunkText, escapeMrkdwn, mdToMrkdwn, truncate } from "../src/slackfmt";
 
@@ -32,6 +33,30 @@ describe("parseVerdicts", () => {
 
   test("throws when there is no array", () => {
     expect(() => parseVerdicts("sorry, I cannot", ["a"])).toThrow();
+  });
+});
+
+describe("splitReport", () => {
+  test("splits on HIGHLIGHTS / FULL REPORT markers", () => {
+    const text = "HIGHLIGHTS\nThe takeaway.\n- a\n- b\n\nFULL REPORT\nLong detail here with sources.";
+    const { highlights, full } = splitReport(text);
+    expect(highlights).toBe("The takeaway.\n- a\n- b");
+    expect(full).toBe(text);
+  });
+
+  test("tolerates markdown-styled markers", () => {
+    const text = "## HIGHLIGHTS\nShort.\n\n## FULL REPORT\nDetail.";
+    const { highlights } = splitReport(text);
+    expect(highlights).toBe("Short.");
+  });
+
+  test("no markers: short text passes through, long text truncates highlights", () => {
+    expect(splitReport("just an answer")).toEqual({ highlights: "just an answer", full: "just an answer" });
+    const long = "x".repeat(3000);
+    const { highlights, full } = splitReport(long);
+    expect(full).toBe(long);
+    expect(highlights.length).toBeLessThanOrEqual(1201);
+    expect(highlights.endsWith("…")).toBe(true);
   });
 });
 

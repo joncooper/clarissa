@@ -18,7 +18,16 @@ Three one-time setups (Slack app, Google OAuth, env), then run it.
   },
   "oauth_config": {
     "scopes": {
-      "bot": ["chat:write", "reactions:read", "channels:history", "groups:history", "im:history"]
+      "bot": [
+        "chat:write",
+        "reactions:read",
+        "channels:history",
+        "groups:history",
+        "im:history",
+        "canvases:write",
+        "files:write",
+        "files:read"
+      ]
     }
   },
   "settings": {
@@ -37,11 +46,13 @@ Three one-time setups (Slack app, Google OAuth, env), then run it.
 3. **Install App** (sidebar) → install to workspace. Copy the **Bot User OAuth Token** (`xoxb-…`) → `SLACK_BOT_TOKEN`.
 4. Create a channel for it (e.g. `#clarissa`), then `/invite @clarissa` there. Channel details → copy the **Channel ID** (`C…`) → `SLACK_CHANNEL`. A private channel works (that's what `groups:history` is for).
 
+Already created the app with an older manifest? **App Manifest** page → paste the JSON above → save → **Reinstall to workspace** (scopes changed).
+
 ## 2. Google / Gmail (read-only)
 
 1. https://console.cloud.google.com → new project (e.g. `clarissa`).
 2. **APIs & Services → Library** → enable **Gmail API**.
-3. **OAuth consent screen** → External → app name `clarissa`, your email everywhere → add yourself under **Test users**. (Stays in "testing" mode forever; that's fine for one user.)
+3. **OAuth consent screen** → External → app name `clarissa`, your email everywhere → add yourself under **Test users** → then **Publish app** (publishing status: *In production*, left unverified). This matters: apps left in *Testing* get **7-day refresh tokens** for Gmail scopes, i.e. weekly re-auth. In production you'll click through one "Google hasn't verified this app" warning during consent (Advanced → continue) and the token persists; verification only matters for distributing to other users.
 4. **Credentials → Create Credentials → OAuth client ID** → application type **Desktop app**. Copy client ID and secret → `GMAIL_CLIENT_ID` / `GMAIL_CLIENT_SECRET`.
    Desktop-app clients allow the `http://localhost:43110/oauth2callback` loopback redirect without registering it.
 5. In Gmail, create the label you want watched (e.g. `clarissa`) → `GMAIL_LABEL`. Add Gmail filters to auto-apply it, or drag mail there manually.

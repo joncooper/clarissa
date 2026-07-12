@@ -16,11 +16,14 @@ internet: no webhook URL, no tunnel, no cloud.
 
 ```
 poll:      timer (15m) → gmail fetch (one label, readonly scope) → triage (no-tools haiku call)
-           → interesting? → Slack message (summary + why + 👍/👎)
-feedback:  👍/👎 or thread reply → rewrite state/taste.md → next poll uses it
-research:  thread reply → Agent SDK session (WebSearch/WebFetch only)
-           → every tool call: Approve/Deny buttons in the thread → report in thread
-           → follow-ups resume the same session
+           → interesting? → Slack message (summary + why)
+research:  👍 a notification (or reply with a question) → Agent SDK session in that thread
+           → live trace underneath: progress notes, every tool call as
+             Approve/Deny buttons (auto-approved ones still shown)
+           → long answers land as a Slack canvas; the thread gets highlights + link
+           → follow-ups in the thread resume the same session
+feedback:  👍 also counts as "more like this"; 👎 = "fewer like this"; either
+           (or a written correction) rewrites state/taste.md for the next poll
 ```
 
 "Interesting" is defined by [state/taste.md](state/taste.md), a living
@@ -75,8 +78,9 @@ a fresh install doesn't flood the channel.
 src/main.ts       daemon: bolt socket-mode app + poll timer + event routing
 src/poll.ts       fetch → triage → notify
 src/triage.ts     no-tools verdict call + reply router (feedback vs research)
-src/research.ts   per-thread agent sessions
-src/approval.ts   canUseTool → Slack buttons (the HITL gate)
+src/research.ts   per-thread agent sessions (progress → highlights → artifact)
+src/artifact.ts   full reports as Slack canvases (file-upload fallback)
+src/approval.ts   canUseTool → Slack buttons (the HITL gate + action trace)
 src/taste.ts      feedback → rewrite taste.md
 src/gmail.ts      readonly Gmail client + body extraction
 src/agent.ts      Agent SDK wrapper (hermetic)

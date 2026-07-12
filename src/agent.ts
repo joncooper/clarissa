@@ -19,6 +19,8 @@ export type AgentRunOpts = {
   timeoutMs?: number;
   cwd?: string;
   onSessionId?: (id: string) => void;
+  /** Interim narration: assistant text that precedes tool calls (not the final answer). */
+  onNarration?: (text: string) => void;
 };
 
 export type AgentRunResult = {
@@ -26,6 +28,8 @@ export type AgentRunResult = {
   sessionId: string | null;
   isError: boolean;
   errorSubtype?: string;
+  costUsd?: number;
+  numTurns?: number;
 };
 
 /** canUseTool that refuses everything — used for no-tools calls as belt and braces. */
@@ -70,19 +74,31 @@ export async function runAgent(o: AgentRunOpts): Promise<AgentRunResult> {
         sessionId = message.session_id;
         o.onSessionId?.(message.session_id);
       } else if (message.type === "assistant") {
-        const text = message.message.content
-          .flatMap((b) => (b.type === "text" ? [b.text] : []))
-          .join("\n");
-        if (text.trim()) lastAssistantText = text;
+        const blocks = message.message.content;
+        const text = blocks.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n");
+        if (text.trim()) {
+          lastAssistantText = text;
+          // Text alongside tool_use blocks is working narration, not the answer.
+          if (blocks.some((b) => b.type === "tool_use")) o.onNarration?.(text.trim());
+        }
       } else if (message.type === "result") {
+        const meta = message as { total_cost_usd?: number; num_turns?: number };
         if (message.subtype === "success") {
-          result = { text: message.result, sessionId, isError: false };
+          result = {
+            text: message.result,
+            sessionId,
+            isError: false,
+            costUsd: meta.total_cost_usd,
+            numTurns: meta.num_turns,
+          };
         } else {
           result = {
             text: lastAssistantText,
             sessionId,
             isError: true,
             errorSubtype: message.subtype,
+            costUsd: meta.total_cost_usd,
+            numTurns: meta.num_turns,
           };
         }
       }

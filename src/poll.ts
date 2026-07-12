@@ -97,7 +97,7 @@ async function notify(app: App, cfg: Config, store: Store, email: Email, v: Verd
       },
       {
         type: "context",
-        elements: [{ type: "mrkdwn", text: "👍 / 👎 to tune me · reply in this thread to dig in" }],
+        elements: [{ type: "mrkdwn", text: "👍 dig in · 👎 fewer like this · or reply with a question" }],
       },
     ],
   });
