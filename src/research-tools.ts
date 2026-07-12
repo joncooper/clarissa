@@ -18,6 +18,15 @@ export const RESEARCH_TOOL_PREFIX = `mcp__${RESEARCH_SERVER_NAME}__`;
 
 const MAX_PAGE_CHARS = 20_000;
 
+/** Research works with a direct Exa key OR keyless via an agentgateway base URL. */
+export function exaConfigured(cfg: Config): boolean {
+  return Boolean(cfg.exaApiKey || cfg.exaBaseUrl);
+}
+
+function perplexityConfigured(cfg: Config): boolean {
+  return Boolean(cfg.perplexityApiKey || cfg.perplexityBaseUrl);
+}
+
 export type ResearchToolDeps = {
   cfg: Config;
   approval: ApprovalContext;
@@ -81,7 +90,7 @@ export function makeResearchServer(deps: ResearchToolDeps) {
     },
   );
 
-  const quickAnswer = cfg.perplexityApiKey
+  const quickAnswer = perplexityConfigured(cfg)
     ? tool(
         "quick_answer",
         "Ask a focused factual question and get a short synthesized answer with source URLs (Perplexity). Good for side-facts; use search + read_page for anything you need to verify yourself.",
@@ -113,10 +122,20 @@ export function makeResearchServer(deps: ResearchToolDeps) {
 
 type ExaResult = { title?: string; url: string; publishedDate?: string; text?: string };
 
+// Base URLs default to the providers; point them at agentgateway
+// (EXA_BASE_URL / PERPLEXITY_BASE_URL) and the key headers are omitted —
+// the gateway injects credentials at egress and the daemon never holds them.
+function exaHeaders(cfg: Config): Record<string, string> {
+  return {
+    "content-type": "application/json",
+    ...(cfg.exaApiKey ? { "x-api-key": cfg.exaApiKey } : {}),
+  };
+}
+
 async function exaSearch(cfg: Config, query: string): Promise<ExaResult[]> {
-  const res = await fetch("https://api.exa.ai/search", {
+  const res = await fetch(`${cfg.exaBaseUrl ?? "https://api.exa.ai"}/search`, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-api-key": cfg.exaApiKey ?? "" },
+    headers: exaHeaders(cfg),
     body: JSON.stringify({
       query,
       numResults: 8,
@@ -130,9 +149,9 @@ async function exaSearch(cfg: Config, query: string): Promise<ExaResult[]> {
 }
 
 async function exaContents(cfg: Config, url: string): Promise<string> {
-  const res = await fetch("https://api.exa.ai/contents", {
+  const res = await fetch(`${cfg.exaBaseUrl ?? "https://api.exa.ai"}/contents`, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-api-key": cfg.exaApiKey ?? "" },
+    headers: exaHeaders(cfg),
     body: JSON.stringify({ urls: [url], text: true }),
   });
   if (!res.ok) throw new Error(`Exa /contents HTTP ${res.status}: ${truncate(await res.text(), 200)}`);
@@ -141,11 +160,11 @@ async function exaContents(cfg: Config, url: string): Promise<string> {
 }
 
 async function perplexityAsk(cfg: Config, question: string): Promise<{ answer: string; sources: string[] }> {
-  const res = await fetch("https://api.perplexity.ai/chat/completions", {
+  const res = await fetch(`${cfg.perplexityBaseUrl ?? "https://api.perplexity.ai"}/chat/completions`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      authorization: `Bearer ${cfg.perplexityApiKey ?? ""}`,
+      ...(cfg.perplexityApiKey ? { authorization: `Bearer ${cfg.perplexityApiKey}` } : {}),
     },
     body: JSON.stringify({ model: "sonar", messages: [{ role: "user", content: question }] }),
   });

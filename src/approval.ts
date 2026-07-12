@@ -105,18 +105,39 @@ export async function requestApproval(
 }
 
 /**
- * canUseTool gate for research sessions: our research tools are allowed
- * through (they enforce their own policy + approvals internally); everything
- * else is refused with a visible trace line. Built-ins are already removed
- * via `tools: []` — this is the backstop.
+ * canUseTool gate for research sessions:
+ * - our façade tools pass through (they enforce policy + approvals internally)
+ * - gateway MCP tools (if configured) need per-call approval buttons here,
+ *   since their implementations are remote
+ * - everything else is refused with a visible trace line. Built-ins are
+ *   already removed via `tools: []` — this is the backstop.
  */
-export function makeResearchGate(ctx: ApprovalContext, allowedPrefix: string): CanUseTool {
-  return async (toolName, input) => {
-    if (toolName.startsWith(allowedPrefix)) return { behavior: "allow" };
+export function makeResearchGate(
+  ctx: ApprovalContext,
+  prefixes: { allow: string; hitl?: string },
+): CanUseTool {
+  return async (toolName, input, opts) => {
+    if (toolName.startsWith(prefixes.allow)) return { behavior: "allow" };
+    if (prefixes.hitl && toolName.startsWith(prefixes.hitl)) {
+      const shortName = toolName.slice(prefixes.hitl.length);
+      const decision = await requestApproval(
+        ctx,
+        `*${shortName}* (gateway): \`${truncate(JSON.stringify(input), 300)}\``,
+        opts.signal,
+      );
+      if (decision === "allow" || decision === "allow_all") return { behavior: "allow" };
+      return {
+        behavior: "deny",
+        message:
+          decision === "deny"
+            ? "Jon denied this tool call. Adjust your approach or conclude."
+            : "No approval arrived in time. Conclude with what you have.",
+      };
+    }
     postActionLine(ctx, `⛔ *${toolName}*: \`${truncate(JSON.stringify(input), 300)}\` — blocked (not permitted here)`);
     return {
       behavior: "deny",
-      message: `${toolName} is not available. Use search / read_page${ctx.cfg.perplexityApiKey ? " / quick_answer" : ""}, or finish with what you have.`,
+      message: `${toolName} is not available. Use the research tools, or finish with what you have.`,
     };
   };
 }

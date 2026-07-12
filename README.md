@@ -52,6 +52,12 @@ Built so prompt injection has nowhere to go:
 - **Short, fixed egress.** The daemon talks to Anthropic, Slack, Google
   (readonly), Exa, and optionally Perplexity. Nothing fetches arbitrary URLs
   from your machine — firewall-able if you want the paranoid tier.
+- **Optional [agentgateway](https://agentgateway.dev) in front of providers.**
+  A small container that holds the Exa/Perplexity keys and injects them at
+  egress — the daemon calls it keyless — while logging every provider call
+  (route, upstream, status, latency). Its MCP multiplexer can also expose
+  extra tool servers to research sessions, each call approval-gated. See
+  SETUP §6 and [compose.yaml](compose.yaml).
 - **Hermetic agent runs.** The SDK is invoked with no user settings, skills,
   or CLAUDE.md, so nothing from your Claude Code environment leaks into
   sessions that read untrusted email/web content.
@@ -78,6 +84,10 @@ bun run smoke:triage                      # optional: live end-to-end model chec
 bun start                                 # foreground; launchd plist in launchd/
 ```
 
+Optional: put [agentgateway](https://agentgateway.dev) in front of the
+research providers — `docker compose up -d agentgateway` — for key isolation
+and per-call logging, or run the whole thing containerized (SETUP §6).
+
 The first poll cycle marks the label's backlog as seen without notifying, so
 a fresh install doesn't flood the channel.
 
@@ -96,6 +106,8 @@ src/gmail.ts      readonly Gmail client + body extraction
 src/agent.ts      Agent SDK wrapper (hermetic)
 src/db.ts         bun:sqlite (seen ids, thread↔session map) + decisions.jsonl
 state/taste.md    living definition of "interesting" (tracked in git)
+gateway/          agentgateway config (key injection + logging + MCP multiplexer)
+compose.yaml      agentgateway (+ optionally the daemon) in containers
 ```
 
 ## Tradeoffs, deliberately taken

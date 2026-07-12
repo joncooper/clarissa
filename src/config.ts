@@ -15,6 +15,11 @@ export type Config = {
   stateDir: string;
   exaApiKey: string | undefined;
   perplexityApiKey: string | undefined;
+  /** Override provider base URLs to route through agentgateway (keyless). */
+  exaBaseUrl: string | undefined;
+  perplexityBaseUrl: string | undefined;
+  /** agentgateway MCP endpoint; when set, its tools join research sessions (HITL-gated). */
+  gatewayMcpUrl: string | undefined;
 };
 
 type Group = "slack" | "gmail";
@@ -29,7 +34,7 @@ export function loadConfig(need: Group[] = ["slack", "gmail"]): Config {
   if (missing.length) {
     throw new Error(
       `Missing env vars: ${missing.join(", ")}\n` +
-        `Copy envrc.example to .envrc, fill it in, and run \`direnv allow\`.`,
+        `Copy env.example to .env and fill it in (host mode: envrc.example → .envrc, then \`direnv allow\`). See docs/SETUP.md.`,
     );
   }
   return {
@@ -47,10 +52,17 @@ export function loadConfig(need: Group[] = ["slack", "gmail"]): Config {
     stateDir: process.env.STATE_DIR || path.resolve(import.meta.dir, "../state"),
     exaApiKey: process.env.EXA_API_KEY || undefined,
     perplexityApiKey: process.env.PERPLEXITY_API_KEY || undefined,
+    exaBaseUrl: stripSlash(process.env.EXA_BASE_URL),
+    perplexityBaseUrl: stripSlash(process.env.PERPLEXITY_BASE_URL),
+    gatewayMcpUrl: process.env.GATEWAY_MCP_URL || undefined,
   };
 }
 
 function num(key: string, fallback: number): number {
   const v = Number(process.env[key]);
   return Number.isFinite(v) && v > 0 ? v : fallback;
+}
+
+function stripSlash(v: string | undefined): string | undefined {
+  return v ? v.replace(/\/+$/, "") : undefined;
 }

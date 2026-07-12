@@ -1,0 +1,12 @@
+.git
+node_modules
+state
+logs
+docs
+launchd
+gateway
+test
+scripts
+*.md
+.env*
+.envrc

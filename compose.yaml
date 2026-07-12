@@ -1,0 +1,50 @@
+# Two ways to run this:
+#   Hybrid (recommended start): gateway in docker, daemon on the host —
+#     docker compose up -d agentgateway
+#     then set EXA_BASE_URL/PERPLEXITY_BASE_URL in .env and run the daemon as usual.
+#   Full docker: both containers —
+#     needs CLAUDE_CODE_OAUTH_TOKEN in .env (from `claude setup-token`)
+#     docker compose up -d
+services:
+  agentgateway:
+    image: ghcr.io/agentgateway/agentgateway:v1.3.1
+    command: ["-f", "/config.yaml"]
+    volumes:
+      - ./gateway/config.yaml:/config.yaml:ro
+    environment:
+      # The gateway is the only service holding provider keys.
+      EXA_API_KEY: ${EXA_API_KEY:-}
+      PERPLEXITY_API_KEY: ${PERPLEXITY_API_KEY:-}
+    ports:
+      # localhost only — these ports ARE keyed provider access.
+      - "127.0.0.1:3001:3001"
+      - "127.0.0.1:3002:3002"
+      - "127.0.0.1:3003:3003"
+    restart: unless-stopped
+
+  clarissa:
+    build: .
+    depends_on:
+      - agentgateway
+    environment:
+      SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}
+      SLACK_APP_TOKEN: ${SLACK_APP_TOKEN:-}
+      SLACK_CHANNEL: ${SLACK_CHANNEL:-}
+      GMAIL_CLIENT_ID: ${GMAIL_CLIENT_ID:-}
+      GMAIL_CLIENT_SECRET: ${GMAIL_CLIENT_SECRET:-}
+      GMAIL_LABEL: ${GMAIL_LABEL:-}
+      # Subscription auth for the bundled Claude Code CLI (claude setup-token).
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      # Provider calls go through the gateway — note: no provider keys here.
+      EXA_BASE_URL: http://agentgateway:3001
+      PERPLEXITY_BASE_URL: http://agentgateway:3002
+      # Uncomment to expose gateway-multiplexed MCP tools to research sessions:
+      # GATEWAY_MCP_URL: http://agentgateway:3003
+      STATE_DIR: /data
+      POLL_INTERVAL_MIN: ${POLL_INTERVAL_MIN:-15}
+      TRIAGE_MODEL: ${TRIAGE_MODEL:-}
+      RESEARCH_MODEL: ${RESEARCH_MODEL:-}
+    volumes:
+      # gmail token, sqlite, taste.md, decisions.jsonl live on the host
+      - ./state:/data
+    restart: unless-stopped

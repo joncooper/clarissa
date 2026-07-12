@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { google } from "googleapis";
-import type { gmail_v1 } from "googleapis";
-import type { OAuth2Client } from "googleapis-common";
+import { auth, gmail, type gmail_v1 } from "@googleapis/gmail";
 import type { Config } from "./config";
+
+type OAuth2Client = InstanceType<typeof auth.OAuth2>;
 
 // Read-only is enforced by this OAuth scope, not by trusting any model.
 export const GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
@@ -27,7 +27,7 @@ export function hasToken(cfg: Config): boolean {
 }
 
 export function makeOAuthClient(cfg: Config): OAuth2Client {
-  const client = new google.auth.OAuth2(cfg.gmailClientId, cfg.gmailClientSecret, OAUTH_REDIRECT);
+  const client = new auth.OAuth2(cfg.gmailClientId, cfg.gmailClientSecret, OAUTH_REDIRECT);
   const p = tokenPath(cfg);
   if (fs.existsSync(p)) client.setCredentials(JSON.parse(fs.readFileSync(p, "utf8")));
   // Persist refreshed access tokens so the daemon survives restarts indefinitely.
@@ -43,7 +43,7 @@ export class GmailReader {
   private labelId: string | null = null;
 
   constructor(private cfg: Config) {
-    this.gmail = google.gmail({ version: "v1", auth: makeOAuthClient(cfg) });
+    this.gmail = gmail({ version: "v1", auth: makeOAuthClient(cfg) });
   }
 
   private async resolveLabelId(): Promise<string> {

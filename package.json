@@ -11,8 +11,8 @@
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.207",
+    "@googleapis/gmail": "^17.0.0",
     "@slack/bolt": "^4.7.3",
-    "googleapis": "^173.0.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {

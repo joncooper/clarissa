@@ -72,7 +72,8 @@ Triage and taste updates never touch these — they're tool-less. If `EXA_API_KE
 
 ```sh
 cd ~/src/clarissa
-cp envrc.example .envrc   # fill in the values above
+cp env.example .env       # fill in the values above (KEY=value; shared with docker compose)
+cp envrc.example .envrc   # just `dotenv .env` — lets direnv load the same file
 direnv allow
 bun install
 bun run auth:gmail        # one-time browser consent; token → state/gmail-token.json
@@ -98,7 +99,61 @@ launchctl bootout gui/$(id -u)/ai.clarissa
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ai.clarissa.plist
 ```
 
-`KeepAlive` restarts it on crash and on reboot. The plist runs through `direnv exec`, so `.envrc` is the single source of secrets.
+`KeepAlive` restarts it on crash and on reboot. The plist runs through `direnv exec`, so `.env` (loaded via `.envrc`) is the single source of secrets.
+
+## 6. agentgateway (optional): secret injection, logging, MCP gateway
+
+[agentgateway](https://agentgateway.dev) runs as a small container (~85 MB) in
+front of the research providers:
+
+| localhost port | upstream | injected credential |
+|---|---|---|
+| 3001 | api.exa.ai | `x-api-key: $EXA_API_KEY` |
+| 3002 | api.perplexity.ai | `Authorization: Bearer $PERPLEXITY_API_KEY` |
+| 3003 | MCP multiplexer | per-target (empty by default) |
+
+What it buys: provider keys are read **only** by the gateway container (the
+daemon calls it keyless via `EXA_BASE_URL`/`PERPLEXITY_BASE_URL`), and every
+provider call is logged centrally with route, upstream, status, and latency.
+
+### Hybrid mode (recommended start) — gateway in docker, daemon on host
+
+```sh
+docker compose up -d agentgateway
+# in .env: uncomment EXA_BASE_URL / PERPLEXITY_BASE_URL, then restart the daemon
+docker compose logs -f agentgateway     # the observability feed
+```
+
+Honest caveat: in hybrid mode the keys still sit in the same `.env` the
+daemon's direnv reads (same machine, same file). The logging win is full;
+the key-isolation win is partial. For real isolation, run full docker.
+
+### Full docker — both containers
+
+The containerized daemon can't use your macOS-keychain Claude login. Mint a
+long-lived subscription token once:
+
+```sh
+claude setup-token     # → paste result into CLAUDE_CODE_OAUTH_TOKEN in .env
+docker compose up -d --build
+```
+
+`./state` is bind-mounted, so the Gmail token (from `bun run auth:gmail` on
+the host), sqlite db, and taste.md are shared with host mode. In this mode
+the daemon's environment contains no provider keys at all.
+
+### MCP gateway
+
+Uncomment the port-3003 block in [gateway/config.yaml](../gateway/config.yaml)
+and add targets (any stdio/HTTP MCP server). Set `GATEWAY_MCP_URL` for the
+daemon and every tool those servers expose becomes available in research
+sessions — each call individually Approve/Deny-gated in the thread, and
+logged by the gateway. (Not exercised by default; treat the first target you
+add as a test.)
+
+Security note: the gateway's ports are bound to `127.0.0.1` in
+[compose.yaml](../compose.yaml) on purpose — anything that can reach them has
+keyed provider access. Keep them off the LAN.
 
 ## Notes
 

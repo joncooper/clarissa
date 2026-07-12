@@ -1,0 +1,56 @@
+# agentgateway config for clarissa.
+# The gateway is the only process that holds provider API keys ($EXA_API_KEY /
+# $PERPLEXITY_API_KEY come from its container env). The daemon calls these
+# localhost ports keyless; the gateway injects credentials upstream and logs
+# every request.
+binds:
+# Exa (search + contents) — key injected as x-api-key
+- port: 3001
+  listeners:
+  - routes:
+    - name: exa
+      policies:
+        urlRewrite:
+          authority:
+            full: api.exa.ai
+        backendAuth:
+          key:
+            value: $EXA_API_KEY
+            location:
+              header:
+                name: x-api-key
+        backendTLS: {}
+      backends:
+      - host: api.exa.ai:443
+
+# Perplexity — key injected as Authorization: Bearer
+- port: 3002
+  listeners:
+  - routes:
+    - name: perplexity
+      policies:
+        urlRewrite:
+          authority:
+            full: api.perplexity.ai
+        backendAuth:
+          key:
+            value: $PERPLEXITY_API_KEY
+        backendTLS: {}
+      backends:
+      - host: api.perplexity.ai:443
+
+# MCP gateway — multiplex any MCP servers you want research sessions to see.
+# Every tool exposed here shows up in clarissa (each call approval-gated in
+# Slack) once GATEWAY_MCP_URL=http://localhost:3003/mcp is set for the daemon.
+# Targets are commented out by default; add what you need. Example:
+# - port: 3003
+#   listeners:
+#   - routes:
+#     - name: mcp
+#       backends:
+#       - mcp:
+#           targets:
+#           - name: everything
+#             stdio:
+#               cmd: npx
+#               args: ["@modelcontextprotocol/server-everything"]

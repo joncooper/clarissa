@@ -4,7 +4,7 @@ import { appendDecision, type Store, type ThreadRow } from "./db";
 import type { Email } from "./gmail";
 import { agentWorkspaceDir, runAgent } from "./agent";
 import { makeResearchGate, type ApprovalContext } from "./approval";
-import { extractUrls, makeResearchServer, RESEARCH_SERVER_NAME, RESEARCH_TOOL_PREFIX } from "./research-tools";
+import { exaConfigured, extractUrls, makeResearchServer, RESEARCH_SERVER_NAME, RESEARCH_TOOL_PREFIX } from "./research-tools";
 import { createArtifact } from "./artifact";
 import { chunkText, mdToMrkdwn, truncate } from "./slackfmt";
 import { log } from "./log";
@@ -74,8 +74,8 @@ export async function runResearch(
     await say("⏳ Still working on the previous request in this thread — send that again once I've reported back.");
     return;
   }
-  if (!cfg.exaApiKey) {
-    await say("⚠️ Research needs `EXA_API_KEY` in `.envrc` (see docs/SETUP.md) — I can't search without it.");
+  if (!exaConfigured(cfg)) {
+    await say("⚠️ Research needs `EXA_API_KEY` (direct) or `EXA_BASE_URL` (agentgateway) — see docs/SETUP.md.");
     return;
   }
   active.add(threadTs);
@@ -113,8 +113,16 @@ export async function runResearch(
       systemPrompt: RESEARCH_SYSTEM,
       model: cfg.researchModel,
       tools: [], // no built-ins: web access exists only through the façade below
-      mcpServers: { [RESEARCH_SERVER_NAME]: server },
-      canUseTool: makeResearchGate(approval, RESEARCH_TOOL_PREFIX),
+      mcpServers: {
+        [RESEARCH_SERVER_NAME]: server,
+        // Anything multiplexed behind agentgateway's MCP endpoint joins here,
+        // every call approval-gated in the thread.
+        ...(cfg.gatewayMcpUrl ? { gateway: { type: "http" as const, url: cfg.gatewayMcpUrl } } : {}),
+      },
+      canUseTool: makeResearchGate(approval, {
+        allow: RESEARCH_TOOL_PREFIX,
+        hitl: cfg.gatewayMcpUrl ? "mcp__gateway__" : undefined,
+      }),
       resume: thread.session_id ?? undefined,
       maxTurns: 80,
       timeoutMs: cfg.researchTimeoutMin * 60_000,
