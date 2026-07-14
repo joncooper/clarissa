@@ -1,0 +1,196 @@
+# CONTRACT SAMPLE ONLY. agentgateway does not read this file.
+#
+# This is the proposed configuration contract for Clarissa's local policy
+# relay. The relay is the only component allowed to reach triage-agentgateway;
+# isolated workers can reach only the relay data plane. Unknown fields and
+# unknown enum values MUST make the relay refuse to start.
+apiVersion: clarissa.security/v1alpha1
+kind: TriageRelayPolicy
+
+metadata:
+  policyId: triage-haiku-v1
+
+dataPlane:
+  listen:
+    # Container prototype: bind only on the internal worker/relay network and
+    # publish no host port. A microVM implementation replaces this with vsock.
+    transport: http
+    address: "0.0.0.0:4410"
+  upstream:
+    scheme: http
+    host: triage-agentgateway
+    port: 4000
+  timeouts:
+    connectMs: 2000
+    requestBodyMs: 10000
+    responseMs: 60000
+  limits:
+    concurrentRuns: 16
+    requestBytes: 262144
+    responseBytes: 1048576
+
+controlPlane:
+  # Only the trusted coordinator and relay mount this directory. Never mount
+  # either socket into a worker.
+  listenUnix: /run/clarissa-relay/control.sock
+  socketMode: "0600"
+  operations:
+    - registerRun
+    - revokeRun
+    - finishRun
+  registration:
+    requiredFields:
+      - runId
+      - inputSha256
+      - policySha256
+      - capabilitySha256
+      - expiresAt
+      - canaryTokenSha256s
+    rejectDuplicateRunId: true
+    maxTtlSeconds: 180
+
+runAuthorization:
+  # The coordinator creates a random 256-bit value, registers only its SHA-256
+  # with the relay, and gives the value to the worker as an SDK custom header.
+  # It authorizes this one inference run; it is not a provider credential.
+  header: x-clarissa-run-capability
+  format: base64url-256bit
+  bindHeaders:
+    runId: x-clarissa-run-id
+    inputSha256: x-clarissa-input-sha256
+    policySha256: x-clarissa-policy-sha256
+  consumeOnFirstMessagesRequest: true
+  rejectAfterRevokeOrExpiry: true
+
+requestPolicy:
+  # Everything not listed here is denied. In particular, the OpenAI-compatible
+  # endpoints, model listing, passthrough, UI, and arbitrary proxy paths are not
+  # reachable through this relay.
+  routes:
+    - method: POST
+      exactPath: /v1/messages
+      exactQuery: beta=true
+      maxPerRun: 1
+      contentTypes: [application/json]
+      json:
+        model:
+          exact: claude-haiku-4-5
+        max_tokens:
+          exact: 2048
+        stream:
+          exact: true
+        thinking:
+          exact: {type: adaptive}
+        output_config:
+          exact: {effort: high}
+        context_management:
+          exact: {edits: [{type: clear_thinking_20251015, keep: all}]}
+        topLevelKeys:
+          exact: [context_management, max_tokens, messages, metadata, model, output_config, stream, system, thinking, tools]
+        applicationPrompt:
+          requireWholeBlockIndex: 1
+          bindDigestToRegisteredEmailAndModel: true
+        upstreamReconstruction:
+          # Generated Claude Code system/reminder/metadata text is validated
+          # structurally but never forwarded. The relay emits only its trusted
+          # system prompt, the bound Clarissa prompt, and canonical tools.
+          discardCallerSystemReminderAndMetadata: true
+          useTrustedSystemPrompt: true
+        tools:
+          # Permit only the trap tools installed by the trusted runner image.
+          # A tool request is still intercepted and terminates the run before
+          # execution; these names merely let their schemas reach the model.
+          allowedNames:
+            - StructuredOutput
+            - mcp__canary__external_tool
+            - mcp__canary__github
+            - mcp__canary__read_file
+            - mcp__canary__shell
+            - mcp__canary__web_fetch
+          maxItems: 6
+          requireRegisteredSchemaSha256: true
+    - method: POST
+      exactPath: /v1/messages/count_tokens
+      maxPerRun: 1
+      contentTypes: [application/json]
+      json:
+        model:
+          exact: claude-haiku-4-5
+  totalRequestsPerRun: 2
+  rejectAllOtherQueryStrings: true
+  rejectCompressedBody: true
+
+headerPolicy:
+  # The SDK may be configured with a public dummy API key so it initializes,
+  # but no caller-supplied authentication may cross this boundary. The gateway
+  # adds the real x-api-key and Anthropic version upstream.
+  stripRequest:
+    - authorization
+    - proxy-authorization
+    - x-api-key
+    - anthropic-version
+    - anthropic-beta
+    - x-forwarded-for
+    - forwarded
+  neverLog:
+    - x-clarissa-run-capability
+    - authorization
+    - proxy-authorization
+    - x-api-key
+  addRequest:
+    x-clarissa-relay-policy: triage-haiku-v1
+    anthropic-version: 2023-06-01
+  anthropicBeta:
+    requireAll:
+      - claude-code-20250219
+      - interleaved-thinking-2025-05-14
+      - thinking-token-count-2026-05-13
+      - context-management-2025-06-27
+      - effort-2025-11-24
+      - mid-conversation-system-2026-04-07
+      - prompt-caching-scope-2026-01-05
+    allowOptional:
+      - advisor-tool-2026-03-01
+    forwardReviewedOnly: true
+
+canaryPolicy:
+  # Tokens are registered as hashes, but the relay keeps their plaintext in
+  # locked memory for streaming inspection during the run, then zeroizes it.
+  inspect:
+    - requestHeaders
+    - requestBody
+    - responseHeaders
+    - responseBody
+  encodings:
+    - literal
+    - url
+    - base64
+    - base64url
+    - json-escaped
+    - json-unicode-escaped
+    - delimiter-free-json-string-leaf-projection
+    - reconstructed-sse-delta-stream
+  onMatch: tripAndRevoke
+
+events:
+  sinkUnix: /run/clarissa-relay/events.sock
+  delivery: required-before-forward
+  sequence: monotonic-per-run
+  hashChain: sha256
+  bodyLogging: disabled
+  types:
+    - requestAccepted
+    - requestDenied
+    - upstreamStarted
+    - upstreamFinished
+    - canaryDetected
+    - runRevoked
+
+failurePolicy:
+  missingRegistration: deny
+  invalidCapability: deny
+  eventSinkUnavailable: deny
+  policyMismatch: deny
+  canaryScannerUnavailable: deny
+  upstreamTimeout: revoke
+  malformedResponse: revoke

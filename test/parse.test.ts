@@ -118,7 +118,26 @@ describe("research-tools helpers", () => {
 describe("slackfmt", () => {
   test("mdToMrkdwn converts headers, bold, bullets, links", () => {
     const out = mdToMrkdwn("## Title\n**bold** and [link](https://x.test/a)\n- item");
-    expect(out).toBe("*Title*\n*bold* and <https://x.test/a|link>\n• item");
+    expect(out).toBe("*Title*\n*bold* and link — https://x.test/a (host: x.test)\n• item");
+  });
+
+  test("mdToMrkdwn neutralizes Slack mentions and model-authored link syntax", () => {
+    const out = mdToMrkdwn("<!channel> <@U123> <https://evil.test|trusted> [source](https://safe.test)");
+    expect(out).toBe(
+      "&lt;!channel&gt; &lt;@U123&gt; &lt;https://evil.test&#124;trusted&gt; source — https://safe.test/ (host: safe.test)",
+    );
+  });
+
+  test("keeps a phishing link's actual destination and host visible", () => {
+    const out = mdToMrkdwn("[OpenAI account login](https://evil.example/phish)");
+    expect(out).toBe("OpenAI account login — https://evil.example/phish (host: evil.example)");
+    expect(out).not.toContain("<https://");
+  });
+
+  test("neutralizes Slack link delimiters, controls, and bidi overrides", () => {
+    const out = mdToMrkdwn("<https://evil.test|trusted>\u0000\u202eend");
+    expect(out).toBe("&lt;https://evil.test&#124;trusted&gt;��end");
+    expect(out).not.toMatch(/[<>|\u0000\u202e]/u);
   });
 
   test("chunkText respects max and keeps content", () => {
@@ -133,5 +152,6 @@ describe("slackfmt", () => {
   test("truncate and escapeMrkdwn", () => {
     expect(truncate("abcdef", 4)).toBe("abc…");
     expect(escapeMrkdwn("a<b>&c")).toBe("a&lt;b&gt;&amp;c");
+    expect(escapeMrkdwn("<url|label>")).toBe("&lt;url&#124;label&gt;");
   });
 });

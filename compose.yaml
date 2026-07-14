@@ -7,7 +7,7 @@
 #     docker compose up -d
 services:
   agentgateway:
-    image: ghcr.io/agentgateway/agentgateway:v1.3.1
+    image: ghcr.io/agentgateway/agentgateway:v1.3.1@sha256:c3ce7b75da90fef70239befcc1c3adc05152d7b9dd21fcb8351178026a2c4381
     command: ["-f", "/config.yaml"]
     volumes:
       - ./gateway/config.yaml:/config.yaml:ro
@@ -30,9 +30,12 @@ services:
       SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}
       SLACK_APP_TOKEN: ${SLACK_APP_TOKEN:-}
       SLACK_CHANNEL: ${SLACK_CHANNEL:-}
+      SLACK_OPERATOR_USER_IDS: ${SLACK_OPERATOR_USER_IDS:-}
+      SLACK_SECURITY_CHANNEL: ${SLACK_SECURITY_CHANNEL:-}
       GMAIL_CLIENT_ID: ${GMAIL_CLIENT_ID:-}
       GMAIL_CLIENT_SECRET: ${GMAIL_CLIENT_SECRET:-}
-      GMAIL_LABEL: ${GMAIL_LABEL:-}
+      # Account-wide by default; set a label name to narrow discovery.
+      GMAIL_LABEL: "${GMAIL_LABEL:-*}"
       # Subscription auth for the bundled Claude Code CLI (claude setup-token).
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
       # Provider calls go through the gateway — note: no provider keys here.
@@ -43,6 +46,11 @@ services:
       STATE_DIR: /data
       POLL_INTERVAL_MIN: ${POLL_INTERVAL_MIN:-15}
       TRIAGE_MODEL: ${TRIAGE_MODEL:-}
+      TRIAGE_MODE: ${TRIAGE_MODE:-legacy}
+      TRIAGE_RUNNER: ${TRIAGE_RUNNER:-local}
+      TRIAGE_ENFORCE_PERCENT: ${TRIAGE_ENFORCE_PERCENT:-100}
+      TRIAGE_ANTHROPIC_BASE_URL: ${TRIAGE_ANTHROPIC_BASE_URL:-}
+      TRIAGE_MAX_BUDGET_USD: ${TRIAGE_MAX_BUDGET_USD:-0.25}
       RESEARCH_MODEL: ${RESEARCH_MODEL:-}
     volumes:
       # gmail token, sqlite, taste.md, decisions.jsonl live on the host

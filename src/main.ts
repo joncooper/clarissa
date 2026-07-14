@@ -5,14 +5,22 @@ import { loadConfig } from "./config";
 import { Store } from "./db";
 import { GmailReader, hasToken } from "./gmail";
 import { registerApprovalActions } from "./approval";
-import { classifyReply, tastePath } from "./triage";
+import { tastePath } from "./triage";
 import { applyFeedback } from "./taste";
 import { DEFAULT_BRIEF, runResearch } from "./research";
-import { pollOnce } from "./poll";
+import { effectiveTriageMode, pollOnce } from "./poll";
 import { log, logErr } from "./log";
+import { escapeMrkdwn } from "./slackfmt";
+import {
+  authorizeSlackActor,
+  decisionForAuthoritativeTriageRun,
+  type DownstreamGuard,
+  type SlackCapability,
+} from "./authz";
 
 const UP = new Set(["+1", "thumbsup"]);
 const DOWN = new Set(["-1", "thumbsdown"]);
+const RESEARCH = new Set(["eyes", "mag", "mag_right", "mag_left"]);
 
 const cfg = (() => {
   try {
@@ -22,6 +30,13 @@ const cfg = (() => {
     process.exit(1);
   }
 })();
+const operatorUserIds = new Set(cfg.slackOperatorUserIds);
+if (operatorUserIds.size === 0) {
+  console.error(
+    "Missing SLACK_OPERATOR_USER_IDS — set it to the comma-separated Slack user ID(s) allowed to give feedback, start research, and approve tools.",
+  );
+  process.exit(1);
+}
 
 if (!fs.existsSync(tastePath(cfg))) {
   console.error(`Missing ${tastePath(cfg)} — restore it from the repo (state/taste.md).`);
@@ -45,37 +60,70 @@ const auth = await app.client.auth.test();
 const botUserId = auth.user_id ?? "";
 registerApprovalActions(app);
 
-// 👍 = "worth my attention": kick off research in the thread + silent positive
-// taste signal. 👎 = pure taste feedback.
+const authorize = <C extends SlackCapability>(
+  capability: C,
+  userId: string | undefined,
+  channelId: string | undefined,
+) =>
+  authorizeSlackActor({
+    userId,
+    channelId,
+    expectedChannelId: cfg.slackChannel,
+    allowedUserIds: operatorUserIds,
+    capability,
+  });
+
+const downstreamGuard: DownstreamGuard = ({ emailId, threadTs }) => {
+  const expectedMode = effectiveTriageMode(cfg.triageMode, cfg.triageEnforcePercent, emailId);
+  const run = threadTs
+    ? store.getBoundTriageRunForThread(threadTs)
+    : store.getLatestTriageRunForEmail(emailId);
+  return decisionForAuthoritativeTriageRun(expectedMode, run);
+};
+
+const researchDeps = { app, cfg, store, operatorUserIds, downstreamGuard };
+
+// Feedback and research are deliberately separate authorities:
+// 👍/👎 tune taste; 👀/🔎 starts a fresh research assignment.
 app.event("reaction_added", async ({ event }) => {
   if (event.item.type !== "message" || event.item.channel !== cfg.slackChannel) return;
   if (event.user === botUserId) return;
-  const signal = UP.has(event.reaction) ? "up" : DOWN.has(event.reaction) ? "down" : null;
+  const signal = UP.has(event.reaction)
+    ? "up"
+    : DOWN.has(event.reaction)
+      ? "down"
+      : RESEARCH.has(event.reaction)
+        ? "research"
+        : null;
   if (!signal) return;
+  const feedbackActor = signal === "research" ? null : authorize("feedback", event.user, event.item.channel);
+  const researchActor = signal === "research" ? authorize("research", event.user, event.item.channel) : null;
+  if (signal === "research" ? !researchActor : !feedbackActor) return;
   const row = store.getThread(event.item.ts);
   if (!row) return;
 
   // Handlers return fast; real work runs detached so Socket Mode acks promptly.
   void (async () => {
     const email = await gmail.getEmail(row.email_id);
-    if (signal === "up") {
-      // Reinforce taste quietly; the research thread itself is the ack.
-      void applyFeedback(cfg, {
-        emailId: row.email_id,
-        from: email.from,
-        subject: email.subject,
-        signal: "up",
-      }).catch((err) => logErr("feedback", "taste update from 👍 failed", err));
+    if (signal === "research") {
+      if (!researchActor) return;
       if (row.session_id) return; // already engaged in this thread; nothing to kick off
-      await runResearch({ app, cfg, store }, row, DEFAULT_BRIEF, email);
+      await runResearch(researchDeps, row, DEFAULT_BRIEF, email, researchActor);
       return;
     }
-    const ack = await applyFeedback(cfg, {
-      emailId: row.email_id,
-      from: email.from,
-      subject: email.subject,
-      signal: "down",
-    });
+    if (!feedbackActor) return;
+    const ack = await applyFeedback(
+      cfg,
+      {
+        emailId: row.email_id,
+        threadTs: event.item.ts,
+        from: email.from,
+        subject: email.subject,
+        signal,
+      },
+      feedbackActor,
+      { downstreamGuard },
+    );
     await app.client.chat.postMessage({
       channel: cfg.slackChannel,
       thread_ts: event.item.ts,
@@ -84,7 +132,7 @@ app.event("reaction_added", async ({ event }) => {
   })().catch((err) => logErr("feedback", "reaction handling failed", err));
 });
 
-// Replies in a notification thread → taste feedback or a research session.
+// Replies in a notification thread are explicit research assignments.
 app.event("message", async ({ event }) => {
   const m = event as unknown as {
     channel?: string;
@@ -97,6 +145,8 @@ app.event("message", async ({ event }) => {
   };
   if (m.channel !== cfg.slackChannel || m.subtype || m.bot_id) return;
   if (!m.user || m.user === botUserId || !m.text?.trim() || !m.ts) return;
+  const researchActor = authorize("research", m.user, m.channel);
+  if (!researchActor) return;
 
   const inThread = m.thread_ts && m.thread_ts !== m.ts;
   if (!inThread) {
@@ -107,7 +157,7 @@ app.event("message", async ({ event }) => {
       await app.client.chat.postMessage({
         channel: cfg.slackChannel,
         thread_ts: m.ts,
-        text: "I work inside email threads — 👍 a 📬 notification to have me dig in, 👎 for fewer like it, or reply under one with a question.",
+        text: "I work inside email threads — 👍/👎 tunes the filter, 👀 starts research, or reply under a 📬 notification with a research question.",
       });
     }
     return;
@@ -120,27 +170,18 @@ app.event("message", async ({ event }) => {
 
   void (async () => {
     const email = await gmail.getEmail(row.email_id);
-    const kind = await classifyReply(cfg, email.subject, text);
-    log("router", `thread ${threadTs}: reply classified as ${kind}`);
-    if (kind === "feedback") {
-      const ack = await applyFeedback(cfg, {
-        emailId: row.email_id,
-        from: email.from,
-        subject: email.subject,
-        signal: "comment",
-        comment: text,
-      });
-      await app.client.chat.postMessage({ channel: cfg.slackChannel, thread_ts: threadTs, text: ack });
-    } else {
-      await runResearch({ app, cfg, store }, row, text, email);
-    }
+    // A reply is an explicit research request. Taste changes use only the
+    // dedicated reactions above, so a model never chooses the authority path.
+    if (!researchActor) return;
+    log("router", `thread ${threadTs}: explicit research request`);
+    await runResearch(researchDeps, row, text, email, researchActor);
   })().catch(async (err) => {
     logErr("router", `thread ${threadTs} handling failed`, err);
     await app.client.chat
       .postMessage({
         channel: cfg.slackChannel,
         thread_ts: threadTs,
-        text: `⚠️ that broke: ${err instanceof Error ? err.message : String(err)}`,
+        text: `⚠️ that broke: ${escapeMrkdwn(err instanceof Error ? err.message : String(err))}`,
       })
       .catch(() => {});
   });
@@ -163,7 +204,7 @@ async function tick(): Promise<void> {
       await app.client.chat
         .postMessage({
           channel: cfg.slackChannel,
-          text: `⚠️ 3 poll cycles in a row have failed — last error: ${err instanceof Error ? err.message : String(err)}`,
+          text: `⚠️ 3 poll cycles in a row have failed — last error: ${escapeMrkdwn(err instanceof Error ? err.message : String(err))}`,
         })
         .catch(() => {});
     }
@@ -175,7 +216,7 @@ async function tick(): Promise<void> {
 await app.start();
 log(
   "main",
-  `clarissa up — label "${cfg.gmailLabel}" every ${cfg.pollIntervalMin}m → channel ${cfg.slackChannel} (bot ${botUserId})`,
+  `clarissa up — ${cfg.gmailLabel === "*" ? "all mail" : `label "${cfg.gmailLabel}"`} every ${cfg.pollIntervalMin}m → channel ${cfg.slackChannel} (bot ${botUserId}, ${operatorUserIds.size} operator${operatorUserIds.size === 1 ? "" : "s"})`,
 );
 await tick();
 setInterval(() => void tick(), cfg.pollIntervalMin * 60_000);

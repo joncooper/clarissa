@@ -58,5 +58,22 @@ describe("appendDecision", () => {
     expect(lines[0].type).toBe("verdict");
     expect(lines[1].signal).toBe("down");
     expect(lines[0].at).toBeString();
+    if (process.platform !== "win32") {
+      expect(fs.statSync(dir).mode & 0o777).toBe(0o700);
+      expect(fs.statSync(path.join(dir, "decisions.jsonl")).mode & 0o777).toBe(0o600);
+    }
+  });
+
+  test("refuses to append through a decisions log symlink", () => {
+    const stateDir = path.join(dir, "symlink-log");
+    fs.mkdirSync(stateDir);
+    const target = path.join(dir, "unrelated.txt");
+    fs.writeFileSync(target, "unchanged");
+    fs.symlinkSync(target, path.join(stateDir, "decisions.jsonl"));
+
+    expect(() => appendDecision(stateDir, { type: "feedback", secret: "must-not-write" })).toThrow(
+      "regular file",
+    );
+    expect(fs.readFileSync(target, "utf8")).toBe("unchanged");
   });
 });

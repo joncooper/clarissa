@@ -1,0 +1,98 @@
+{
+  "schemaVersion": "clarissa.firecracker.launch.v1",
+  "run": {
+    "id": "REPLACE_WITH_UNIQUE_RUN_ID",
+    "deadlineMs": 300000
+  },
+  "artifacts": {
+    "firecracker": {
+      "path": "/REPLACE/WITH/PINNED/firecracker",
+      "sha256": "REPLACE_WITH_LOWERCASE_SHA256"
+    },
+    "jailer": {
+      "path": "/REPLACE/WITH/PINNED/jailer",
+      "sha256": "REPLACE_WITH_LOWERCASE_SHA256"
+    },
+    "kernel": {
+      "path": "/REPLACE/WITH/PINNED/vmlinux",
+      "sha256": "REPLACE_WITH_LOWERCASE_SHA256"
+    },
+    "rootfs": {
+      "path": "/REPLACE/WITH/PINNED/clarissa-rootfs.ext4",
+      "sha256": "REPLACE_WITH_LOWERCASE_SHA256",
+      "readOnly": true
+    }
+  },
+  "jailer": {
+    "enabled": true,
+    "chrootBaseDir": "/srv/jailer/clarissa",
+    "uid": 0,
+    "gid": 0,
+    "identityLease": "REPLACE_WITH_UNIQUE_RUN_ID",
+    "uniquePerRun": true
+  },
+  "isolation": {
+    "network": "none",
+    "metadataService": "disabled",
+    "hostFilesystem": "none",
+    "rootfsReadOnly": true,
+    "scratch": "tmpfs"
+  },
+  "cgroup": {
+    "enabled": true,
+    "version": 2,
+    "parent": "/sys/fs/cgroup/clarissa",
+    "cpuPeriodMicros": 100000,
+    "cpuMaxMicros": 100000,
+    "memoryMaxBytes": 536870912,
+    "pidsMax": 64
+  },
+  "seccomp": {
+    "enabled": true,
+    "profile": "firecracker-default",
+    "allowDisableFlag": false
+  },
+  "vsock": {
+    "contractVersion": "clarissa.firecracker.vsock.v1",
+    "guestCid": 0,
+    "udsPath": "/REPLACE/WITH/JAILED/vsock.sock",
+    "channels": {
+      "control": {
+        "port": 5100,
+        "initiatedBy": "host",
+        "protocol": "clarissa.control.length-prefixed-json.v1",
+        "maxFrameBytes": 1048576,
+        "purpose": "Deliver one TriageJob and receive one terminal result."
+      },
+      "sampling": {
+        "port": 5101,
+        "initiatedBy": "guest",
+        "protocol": "clarissa.anthropic.http1.v1",
+        "maxFrameBytes": 2097152,
+        "purpose": "Forward Anthropic sampling requests to the host policy relay only."
+      },
+      "telemetry": {
+        "port": 5102,
+        "initiatedBy": "guest",
+        "protocol": "clarissa.telemetry.ndjson.v1",
+        "maxFrameBytes": 16384,
+        "purpose": "Stream sequenced trip events and monitor heartbeats to the host."
+      }
+    }
+  },
+  "supervision": {
+    "failClosed": true,
+    "heartbeatIntervalMs": 1000,
+    "heartbeatGraceMs": 3000,
+    "killDeadlineMs": 2000,
+    "discardLateResults": true,
+    "quarantineOn": [
+      "trip",
+      "monitor-failure",
+      "telemetry-gap",
+      "timeout",
+      "runner-failure",
+      "policy-violation"
+    ]
+  }
+}

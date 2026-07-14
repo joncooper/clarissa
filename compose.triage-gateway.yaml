@@ -1,0 +1,55 @@
+name: clarissa-triage-gateway
+
+# Standalone deployment profile for the triage-only Anthropic gateway.
+# Run this file separately from compose.yaml so provider credentials can be
+# supplied from a gateway-only environment file.
+services:
+  triage-agentgateway:
+    profiles: ["triage-gateway"]
+    # Tag and repository digest both pin the exact image already used by this
+    # repository's gateway deployment family.
+    image: ghcr.io/agentgateway/agentgateway:v1.3.1@sha256:c3ce7b75da90fef70239befcc1c3adc05152d7b9dd21fcb8351178026a2c4381
+    command: ["-f", "/etc/agentgateway/triage-config.yaml"]
+    environment:
+      # Deliberately map a triage-specific host variable to the provider name
+      # expected by gateway/triage-config.yaml. No other service gets this env.
+      ANTHROPIC_API_KEY: "${TRIAGE_ANTHROPIC_API_KEY:?set TRIAGE_ANTHROPIC_API_KEY in a gateway-only env file}"
+    volumes:
+      - ./gateway/triage-config.yaml:/etc/agentgateway/triage-config.yaml:ro
+    expose:
+      - "4000"
+    # The policy relay joins triage-gateway-backplane. Workers must not. Only
+    # this gateway joins the provider-egress network.
+    networks:
+      - triage-gateway-backplane
+      - triage-provider-egress
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    cap_drop: ["ALL"]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 256m
+    cpus: 1.0
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  # A relay-only backplane. It is named explicitly so a separately deployed
+  # relay can declare it as an external network without joining this project.
+  triage-gateway-backplane:
+    name: clarissa-triage-gateway-backplane
+    internal: true
+    attachable: false
+
+  # Docker supplies Internet reachability here. Production must additionally
+  # restrict this network to api.anthropic.com:443 at the host/firewall layer.
+  triage-provider-egress:
+    name: clarissa-triage-provider-egress
+    internal: false
+    attachable: false

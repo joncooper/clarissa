@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "boundary": "disposable-docker-prototype",
+  "engine": "docker",
+  "container": {
+    "pull": "never",
+    "network": "none",
+    "ipc": "none",
+    "readOnlyRoot": true,
+    "user": "65532:65532",
+    "capDrop": ["ALL"],
+    "securityOpts": ["no-new-privileges=true"],
+    "pidsLimit": 64,
+    "memory": "384m",
+    "memorySwap": "384m",
+    "cpus": "0.50",
+    "cpuShares": 128,
+    "tmpfs": [
+      "/tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777",
+      "/run:rw,noexec,nosuid,nodev,size=1m,mode=0755"
+    ],
+    "ulimits": ["core=0:0", "nofile=128:128", "nproc=64:64"],
+    "environment": {
+      "HOME": "/nonexistent",
+      "NODE_ENV": "production",
+      "NO_COLOR": "1"
+    },
+    "mounts": [],
+    "devices": [],
+    "publishedPorts": [],
+    "init": true,
+    "logDriver": "none",
+    "stopTimeoutSeconds": 2
+  }
+}

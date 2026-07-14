@@ -1,0 +1,196 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://clarissa.local/schemas/firecracker-launch-manifest-v1.json",
+  "title": "Clarissa Firecracker launch manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "run",
+    "artifacts",
+    "jailer",
+    "isolation",
+    "cgroup",
+    "seccomp",
+    "vsock",
+    "supervision"
+  ],
+  "properties": {
+    "schemaVersion": { "const": "clarissa.firecracker.launch.v1" },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "deadlineMs"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^run-[a-z0-9][a-z0-9-]{15,95}$" },
+        "deadlineMs": { "type": "integer", "minimum": 1000, "maximum": 900000 }
+      }
+    },
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["firecracker", "jailer", "kernel", "rootfs"],
+      "properties": {
+        "firecracker": { "$ref": "#/$defs/pinnedArtifact" },
+        "jailer": { "$ref": "#/$defs/pinnedArtifact" },
+        "kernel": { "$ref": "#/$defs/pinnedArtifact" },
+        "rootfs": { "$ref": "#/$defs/pinnedRootfs" }
+      }
+    },
+    "jailer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "chrootBaseDir", "uid", "gid", "identityLease", "uniquePerRun"],
+      "properties": {
+        "enabled": { "const": true },
+        "chrootBaseDir": { "$ref": "#/$defs/absolutePath" },
+        "uid": { "type": "integer", "minimum": 10000, "maximum": 2147483647 },
+        "gid": { "type": "integer", "minimum": 10000, "maximum": 2147483647 },
+        "identityLease": { "type": "string", "pattern": "^run-[a-z0-9][a-z0-9-]{15,95}$" },
+        "uniquePerRun": { "const": true }
+      }
+    },
+    "isolation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["network", "metadataService", "hostFilesystem", "rootfsReadOnly", "scratch"],
+      "properties": {
+        "network": { "const": "none" },
+        "metadataService": { "const": "disabled" },
+        "hostFilesystem": { "const": "none" },
+        "rootfsReadOnly": { "const": true },
+        "scratch": { "const": "tmpfs" }
+      }
+    },
+    "cgroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "version", "parent", "cpuPeriodMicros", "cpuMaxMicros", "memoryMaxBytes", "pidsMax"],
+      "properties": {
+        "enabled": { "const": true },
+        "version": { "const": 2 },
+        "parent": { "$ref": "#/$defs/absolutePath" },
+        "cpuPeriodMicros": { "type": "integer", "minimum": 1000, "maximum": 1000000 },
+        "cpuMaxMicros": { "type": "integer", "minimum": 1000, "maximum": 1000000 },
+        "memoryMaxBytes": { "type": "integer", "minimum": 67108864, "maximum": 8589934592 },
+        "pidsMax": { "type": "integer", "minimum": 4, "maximum": 1024 }
+      }
+    },
+    "seccomp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "profile", "allowDisableFlag"],
+      "properties": {
+        "enabled": { "const": true },
+        "profile": { "const": "firecracker-default" },
+        "allowDisableFlag": { "const": false }
+      }
+    },
+    "vsock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["contractVersion", "guestCid", "udsPath", "channels"],
+      "properties": {
+        "contractVersion": { "const": "clarissa.firecracker.vsock.v1" },
+        "guestCid": { "type": "integer", "minimum": 3, "maximum": 4294967294 },
+        "udsPath": { "$ref": "#/$defs/absolutePath" },
+        "channels": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["control", "sampling", "telemetry"],
+          "properties": {
+            "control": { "$ref": "#/$defs/controlChannel" },
+            "sampling": { "$ref": "#/$defs/samplingChannel" },
+            "telemetry": { "$ref": "#/$defs/telemetryChannel" }
+          }
+        }
+      }
+    },
+    "supervision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["failClosed", "heartbeatIntervalMs", "heartbeatGraceMs", "killDeadlineMs", "discardLateResults", "quarantineOn"],
+      "properties": {
+        "failClosed": { "const": true },
+        "heartbeatIntervalMs": { "type": "integer", "minimum": 100, "maximum": 60000 },
+        "heartbeatGraceMs": { "type": "integer", "minimum": 100, "maximum": 120000 },
+        "killDeadlineMs": { "type": "integer", "minimum": 100, "maximum": 30000 },
+        "discardLateResults": { "const": true },
+        "quarantineOn": {
+          "type": "array",
+          "uniqueItems": true,
+          "allOf": [
+            { "contains": { "const": "trip" } },
+            { "contains": { "const": "monitor-failure" } },
+            { "contains": { "const": "telemetry-gap" } },
+            { "contains": { "const": "timeout" } },
+            { "contains": { "const": "runner-failure" } },
+            { "contains": { "const": "policy-violation" } }
+          ],
+          "items": {
+            "enum": ["trip", "monitor-failure", "telemetry-gap", "timeout", "runner-failure", "policy-violation"]
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "absolutePath": { "type": "string", "pattern": "^/(?!.*(?:^|/)\\.\\.(?:/|$))[^\\u0000]+$" },
+    "sha256": { "type": "string", "pattern": "^(?!0{64}$)[a-f0-9]{64}$" },
+    "pinnedArtifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": { "$ref": "#/$defs/absolutePath" },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "pinnedRootfs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "readOnly"],
+      "properties": {
+        "path": { "$ref": "#/$defs/absolutePath" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "readOnly": { "const": true }
+      }
+    },
+    "controlChannel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["port", "initiatedBy", "protocol", "maxFrameBytes", "purpose"],
+      "properties": {
+        "port": { "const": 5100 },
+        "initiatedBy": { "const": "host" },
+        "protocol": { "const": "clarissa.control.length-prefixed-json.v1" },
+        "maxFrameBytes": { "const": 1048576 },
+        "purpose": { "const": "Deliver one TriageJob and receive one terminal result." }
+      }
+    },
+    "samplingChannel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["port", "initiatedBy", "protocol", "maxFrameBytes", "purpose"],
+      "properties": {
+        "port": { "const": 5101 },
+        "initiatedBy": { "const": "guest" },
+        "protocol": { "const": "clarissa.anthropic.http1.v1" },
+        "maxFrameBytes": { "const": 2097152 },
+        "purpose": { "const": "Forward Anthropic sampling requests to the host policy relay only." }
+      }
+    },
+    "telemetryChannel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["port", "initiatedBy", "protocol", "maxFrameBytes", "purpose"],
+      "properties": {
+        "port": { "const": 5102 },
+        "initiatedBy": { "const": "guest" },
+        "protocol": { "const": "clarissa.telemetry.ndjson.v1" },
+        "maxFrameBytes": { "const": 16384 },
+        "purpose": { "const": "Stream sequenced trip events and monitor heartbeats to the host." }
+      }
+    }
+  }
+}

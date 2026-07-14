@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=https://agentgateway.dev/schema/config
+#
+# Dedicated Anthropic gateway for isolated triage runs.
+# This file is validated against agentgateway v1.3.1 by
+# gateway/validate-triage-gateway.sh. Keep the model match exact: a wildcard
+# here would turn the keyless listener into general Anthropic access.
+llm:
+  port: 4000
+  models:
+    - name: "claude-haiku-4-5"
+      provider: anthropic
+      params:
+        # Pin the upstream model as well as the incoming model match. This
+        # prevents a caller from selecting a more capable or expensive model.
+        model: "claude-haiku-4-5"
+        # agentgateway expands this from its own process environment and adds
+        # the provider authentication headers. The worker never receives it.
+        apiKey: "$ANTHROPIC_API_KEY"

@@ -1,0 +1,24 @@
+{
+  "boot-source": {
+    "kernel_image_path": "/REPLACE/WITH/PINNED/vmlinux",
+    "boot_args": "reboot=k panic=1 pci=off ip=off quiet loglevel=1 8250.nr_uarts=0"
+  },
+  "drives": [
+    {
+      "drive_id": "rootfs",
+      "path_on_host": "/REPLACE/WITH/PINNED/clarissa-rootfs.ext4",
+      "is_root_device": true,
+      "is_read_only": true
+    }
+  ],
+  "machine-config": {
+    "vcpu_count": 1,
+    "mem_size_mib": 512,
+    "smt": false,
+    "track_dirty_pages": false
+  },
+  "vsock": {
+    "guest_cid": 0,
+    "uds_path": "/REPLACE/WITH/JAILED/vsock.sock"
+  }
+}

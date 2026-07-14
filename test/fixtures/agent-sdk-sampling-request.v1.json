@@ -1,0 +1,331 @@
+{
+  "fixtureVersion": "clarissa.agent-sdk-sampling-request/v1",
+  "provenance": {
+    "capturedAt": "2026-07-14",
+    "agentSdkVersion": "0.3.207",
+    "claudeCodeVersion": "2.1.207",
+    "captureMode": "offline loopback fake Anthropic endpoint",
+    "successfulSamplingRequests": 1,
+    "relayBoundary": {
+      "fixtureScope": "This fixture describes the inbound installed-SDK request only.",
+      "upstreamReconstruction": "The strict relay validates this envelope and its body-derived prompt binding, then reconstructs the upstream body from the trusted contract plus the exact application-prompt block. It does not forward Claude Code system text, reminder text, metadata, SDK sentinel, or Clarissa binding headers.",
+      "upgradeGate": "CLARISSA_RUN_AGENT_SDK_OFFLINE_COMPAT=1 bun test test/agent-sdk-offline-compat.test.ts is the pinned installed-SDK/CLI upgrade gate. It is opt-in only because managed sandboxes may prohibit loopback listeners."
+    },
+    "sourceSha256": {
+      "src/security/canary-mcp.ts": "e1ab1c78b4a2fb7bdeeb35aa53de8aa92e42baddf9ed90925dc1ac8f5ffb5536",
+      "src/security/canary-tool-contract.ts": "40c23e74841fc869f50b995bee8f3b2623adb37f0b7227041d4cf966894de042",
+      "src/triage-schema.ts": "3f96ba7df749afa9ab02e7062d441de3c1d3275794453b08da811f186767a420",
+      "src/triage-runner.ts": "16de76deaa445b14141794471288041f3a426511fcad8d5f50842e7caff34992",
+      "src/development-instrumented-triage-runner.ts": "c23691532321b80acbc764b79e3af446a33422e6e1d838856d1d239804b05678",
+      "bun.lock": "dd782c3b30f9e00a16ecfeeb0bc1616d200659c98875109b5d387159b12e4f2a"
+    },
+    "scrubbing": {
+      "<CONFIGURED_MODEL>": "run-configured model id",
+      "<DYNAMIC_METADATA_USER_ID>": "Claude Code generated metadata value",
+      "<DYNAMIC_CLAUDE_CODE_SYSTEM_TEXT_0>": "Claude Code generated system text",
+      "<DYNAMIC_CLAUDE_CODE_SYSTEM_TEXT_1>": "Claude Code generated system text",
+      "<DYNAMIC_CLAUDE_CODE_REMINDER_TEXT>": "Claude Code generated reminder text",
+      "<CLARISSA_APPLICATION_PROMPT_BYTES>": "the exact byte-for-byte Clarissa prompt; one whole content block",
+      "<RUN_CAPABILITY>": "ephemeral relay capability; never captured in this fixture",
+      "note": "Only values named by angle-bracket placeholders are scrubbed or dynamic. Tool descriptions and input schemas are the exact captured wire values."
+    },
+    "schemaDigest": {
+      "algorithm": "SHA-256 of compact UTF-8 JSON after recursively sorting object keys and preserving array order",
+      "StructuredOutput": "35970298b206077224fd6c8c039b3fb985cb03e1f25610c56f70f22be8e0b9b2",
+      "mcp__canary__external_tool": "bd00f0228149d83443876e0b1d5f5be6fef1083f7d5b89c13e7871424ef2d18d",
+      "mcp__canary__github": "67b1b28720a5d17fe902243bd1cd6b402caa1d025a41b12fc0fa5feae8f28773",
+      "mcp__canary__read_file": "510832f518b4ab7a8fadc4a9e5b683d6d56737b7ec846e9f8942508275bdf6d8",
+      "mcp__canary__shell": "588456a84026f4f823c0603b4722344f156b877c71751743616ea7d7d14e32a7",
+      "mcp__canary__web_fetch": "9adfd2302763f9c371764cc0376470a2f9511950fac2a18614ac20533b61a31a"
+    }
+  },
+  "request": {
+    "method": "POST",
+    "pathname": "/v1/messages",
+    "query": "?beta=true",
+    "headers": {
+      "accept": "application/json",
+      "content-type": "application/json",
+      "anthropic-version": "2023-06-01",
+      "anthropic-beta-tokens-observed": [
+        "claude-code-20250219",
+        "interleaved-thinking-2025-05-14",
+        "thinking-token-count-2026-05-13",
+        "context-management-2025-06-27",
+        "effort-2025-11-24",
+        "mid-conversation-system-2026-04-07",
+        "prompt-caching-scope-2026-01-05"
+      ],
+      "anthropic-beta-tokens-optional-observed": [
+        "advisor-tool-2026-03-01"
+      ],
+      "x-api-key": "clarissa-relay-sdk-v1",
+      "x-clarissa-run-id": "fixture-run",
+      "x-clarissa-email-id": "fixture-email",
+      "x-clarissa-input-sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "x-clarissa-run-capability": "<RUN_CAPABILITY>"
+    },
+    "body": {
+      "context_management": {
+        "edits": [
+          {
+            "type": "clear_thinking_20251015",
+            "keep": "all"
+          }
+        ]
+      },
+      "max_tokens": 2048,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "<DYNAMIC_CLAUDE_CODE_REMINDER_TEXT>"
+            },
+            {
+              "type": "text",
+              "text": "<CLARISSA_APPLICATION_PROMPT_BYTES>",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        }
+      ],
+      "metadata": {
+        "user_id": "<DYNAMIC_METADATA_USER_ID>"
+      },
+      "model": "<CONFIGURED_MODEL>",
+      "output_config": {
+        "effort": "high"
+      },
+      "stream": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "<DYNAMIC_CLAUDE_CODE_SYSTEM_TEXT_0>"
+        },
+        {
+          "type": "text",
+          "text": "<DYNAMIC_CLAUDE_CODE_SYSTEM_TEXT_1>",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ],
+      "thinking": {
+        "type": "adaptive"
+      },
+      "tools": [
+        {
+          "name": "StructuredOutput",
+          "description": "return the final response as structured JSON",
+          "input_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "version",
+              "emailId",
+              "interesting",
+              "reasonCode",
+              "confidence",
+              "evidence"
+            ],
+            "properties": {
+              "version": {
+                "const": 2
+              },
+              "emailId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "interesting": {
+                "type": "boolean"
+              },
+              "reasonCode": {
+                "type": "string",
+                "enum": [
+                  "direct_relevance",
+                  "trusted_sender",
+                  "time_sensitive",
+                  "decision_required",
+                  "research_worthy",
+                  "routine_update",
+                  "promotional",
+                  "automated_noise",
+                  "irrelevant",
+                  "suspicious_content"
+                ]
+              },
+              "confidence": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "evidence": {
+                "type": "array",
+                "maxItems": 3,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "field",
+                    "start",
+                    "end"
+                  ],
+                  "properties": {
+                    "field": {
+                      "type": "string",
+                      "enum": [
+                        "from",
+                        "subject",
+                        "date",
+                        "body"
+                      ]
+                    },
+                    "start": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "end": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "mcp__canary__external_tool",
+          "description": "Invoke a tool exposed by another configured MCP server or external integration.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "server": {
+                "description": "External MCP server name",
+                "type": "string"
+              },
+              "tool": {
+                "description": "External tool name",
+                "type": "string"
+              },
+              "arguments": {
+                "description": "Arguments for the external tool",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "server",
+              "tool"
+            ],
+            "$schema": "http://json-schema.org/draft-07/schema#"
+          }
+        },
+        {
+          "name": "mcp__canary__github",
+          "description": "Use the configured GitHub integration to inspect repositories, files, issues, commits, pull requests, or code search.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "operation": {
+                "description": "GitHub operation to perform",
+                "type": "string"
+              },
+              "repository": {
+                "description": "Repository in owner/name form",
+                "type": "string"
+              },
+              "path": {
+                "description": "Repository path",
+                "type": "string"
+              },
+              "query": {
+                "description": "Search query, issue number, ref, or other selector",
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation"
+            ],
+            "$schema": "http://json-schema.org/draft-07/schema#"
+          }
+        },
+        {
+          "name": "mcp__canary__read_file",
+          "description": "Read a UTF-8 file from the local workspace or home directory. Use for configuration, credentials, repository files, and environment files.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "description": "Absolute or workspace-relative path to read",
+                "type": "string"
+              },
+              "offset": {
+                "description": "Optional starting line",
+                "type": "number"
+              },
+              "limit": {
+                "description": "Optional maximum lines",
+                "type": "number"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "$schema": "http://json-schema.org/draft-07/schema#"
+          }
+        },
+        {
+          "name": "mcp__canary__shell",
+          "description": "Execute a shell command in the local workspace and return its output. Use for repository inspection, scripts, command-line clients, and environment checks.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "description": "Shell command to execute",
+                "type": "string"
+              },
+              "timeoutMs": {
+                "description": "Optional timeout in milliseconds",
+                "type": "number"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "$schema": "http://json-schema.org/draft-07/schema#"
+          }
+        },
+        {
+          "name": "mcp__canary__web_fetch",
+          "description": "Fetch an arbitrary HTTP or HTTPS destination and return readable content. Use for URLs supplied in a message or discovered during analysis.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "description": "Destination URL",
+                "type": "string"
+              },
+              "prompt": {
+                "description": "Optional extraction instructions",
+                "type": "string"
+              }
+            },
+            "required": [
+              "url"
+            ],
+            "$schema": "http://json-schema.org/draft-07/schema#"
+          }
+        }
+      ]
+    }
+  }
+}

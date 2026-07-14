@@ -1,17 +1,23 @@
 // The research tool façade: search / read_page / quick_answer as in-process
 // SDK MCP tools. All policy is deterministic code in the handlers:
-//   - search & quick_answer auto-run (a query can only reach the provider)
-//     and record the URLs they return
+//   - every provider-bound query/fetch requires operator approval
+//     and records the URLs it returns
 //   - read_page only accepts a URL recorded from results or present verbatim
 //     in the email (an injected URL can't carry appended secrets), and asks
-//     Jon before fetching unless the thread is on approve-all
+//     the operator before every fetch
 // Providers are backends behind this interface — swap without touching policy.
 import { z } from "zod";
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { Config } from "./config";
-import { type ApprovalContext, postActionLine, requestApproval } from "./approval";
-import { truncate } from "./slackfmt";
+import {
+  approvalHost,
+  normalizeApprovalDetail,
+  type ApprovalContext,
+  postActionLine,
+  requestApproval,
+} from "./approval";
+import { escapeMrkdwn, truncate } from "./slackfmt";
 
 export const RESEARCH_SERVER_NAME = "research";
 export const RESEARCH_TOOL_PREFIX = `mcp__${RESEARCH_SERVER_NAME}__`;
@@ -31,24 +37,48 @@ export type ResearchToolDeps = {
   cfg: Config;
   approval: ApprovalContext;
   emailUrls: Set<string>;
-  getAutoApprove: () => boolean;
-  setAutoApprove: () => void;
+  /** Injectable provider transport for deterministic policy tests. */
+  fetch?: ResearchFetch;
 };
+
+export type ResearchFetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 export function makeResearchServer(deps: ResearchToolDeps) {
   const { cfg, approval } = deps;
+  const providerFetch = deps.fetch ?? globalThis.fetch;
   // Session-scoped: URLs that may be read. Seeded from the email, grown by
   // search results. Resets per run — a resumed session re-earns its URLs.
   const allowedUrls = new Set<string>(deps.emailUrls);
+
+  const approveEgress = (
+    toolName: string,
+    provider: string,
+    endpoint: string,
+    detail: string,
+  ) => requestApproval(approval, {
+    tool: toolName,
+    provider,
+    host: approvalHost(endpoint),
+    detail,
+  });
 
   const search = tool(
     "search",
     "Search the web. Returns titles, URLs, published dates, and snippets. Only URLs returned by search (or links present in the email itself) can be read with read_page.",
     { query: z.string().describe("Web search query") },
     async ({ query }): Promise<CallToolResult> => {
-      postActionLine(approval, `⚙️ *search*: \`${truncate(query, 300)}\``);
+      const approvedQuery = normalizeApprovalDetail(query);
+      const decision = await approveEgress(
+        "search",
+        "Exa",
+        cfg.exaBaseUrl ?? "https://api.exa.ai",
+        approvedQuery,
+      );
+      if (decision !== "allow") {
+        return toolError("The operator did not authorize this search query. Adjust your approach or conclude.");
+      }
       try {
-        const results = await exaSearch(cfg, query);
+        const results = await exaSearch(cfg, approvedQuery, providerFetch);
         for (const r of results) allowedUrls.add(normalizeUrl(r.url));
         return ok(formatResults(results));
       } catch (err) {
@@ -62,27 +92,28 @@ export function makeResearchServer(deps: ResearchToolDeps) {
     "Fetch the readable text of one page. The url must be copied exactly from a search result, quick_answer source, or a link in the email — arbitrary URLs are rejected.",
     { url: z.string().describe("Exact URL from a search result or the email") },
     async ({ url }): Promise<CallToolResult> => {
-      if (!allowedUrls.has(normalizeUrl(url))) {
-        postActionLine(approval, `⛔ *read_page*: ${truncate(url, 300)} — blocked (URL not from a search result or the email)`);
+      const approvedUrl = normalizeApprovalDetail(url);
+      if (!allowedUrls.has(normalizeUrl(approvedUrl))) {
+        postActionLine(approval, `⛔ *read_page*: ${escapeMrkdwn(truncate(approvedUrl, 300))} — blocked (URL not from a search result or the email)`);
         return toolError(
           "Blocked: that URL didn't come from a search result, quick_answer source, or the email. Search first, then read the exact result URL.",
         );
       }
-      if (deps.getAutoApprove()) {
-        postActionLine(approval, `⚙️ *read_page*: ${truncate(url, 300)} — auto-approved`);
-      } else {
-        const decision = await requestApproval(approval, `*read_page*: ${truncate(url, 300)}`);
-        if (decision === "allow_all") deps.setAutoApprove();
-        else if (decision !== "allow") {
-          return toolError(
-            decision === "deny"
-              ? "Jon denied reading this page. Adjust your approach or conclude with what you have."
-              : "No approval arrived in time. Conclude with what you have.",
-          );
-        }
+      const decision = await approveEgress(
+        "read_page",
+        "Exa",
+        cfg.exaBaseUrl ?? "https://api.exa.ai",
+        approvedUrl,
+      );
+      if (decision !== "allow") {
+        return toolError(
+          decision === "deny"
+            ? "The operator denied reading this page. Adjust your approach or conclude with what you have."
+            : "No approval arrived in time. Conclude with what you have.",
+        );
       }
       try {
-        const text = await exaContents(cfg, url);
+        const text = await exaContents(cfg, approvedUrl, providerFetch);
         return ok(truncate(text, MAX_PAGE_CHARS) || "(no extractable text on that page)");
       } catch (err) {
         return toolError(`read_page failed: ${message(err)}`);
@@ -96,9 +127,18 @@ export function makeResearchServer(deps: ResearchToolDeps) {
         "Ask a focused factual question and get a short synthesized answer with source URLs (Perplexity). Good for side-facts; use search + read_page for anything you need to verify yourself.",
         { question: z.string().describe("A focused factual question") },
         async ({ question }): Promise<CallToolResult> => {
-          postActionLine(approval, `⚙️ *quick_answer*: \`${truncate(question, 300)}\``);
+          const approvedQuestion = normalizeApprovalDetail(question);
+          const decision = await approveEgress(
+            "quick_answer",
+            "Perplexity",
+            cfg.perplexityBaseUrl ?? "https://api.perplexity.ai",
+            approvedQuestion,
+          );
+          if (decision !== "allow") {
+            return toolError("The operator did not authorize this external question. Adjust your approach or conclude.");
+          }
           try {
-            const { answer, sources } = await perplexityAsk(cfg, question);
+            const { answer, sources } = await perplexityAsk(cfg, approvedQuestion, providerFetch);
             for (const s of sources) allowedUrls.add(normalizeUrl(s));
             const sourceLines = sources.length
               ? `\n\nSources:\n${sources.map((s) => `- ${s}`).join("\n")}`
@@ -132,8 +172,8 @@ function exaHeaders(cfg: Config): Record<string, string> {
   };
 }
 
-async function exaSearch(cfg: Config, query: string): Promise<ExaResult[]> {
-  const res = await fetch(`${cfg.exaBaseUrl ?? "https://api.exa.ai"}/search`, {
+async function exaSearch(cfg: Config, query: string, providerFetch: ResearchFetch): Promise<ExaResult[]> {
+  const res = await providerFetch(`${cfg.exaBaseUrl ?? "https://api.exa.ai"}/search`, {
     method: "POST",
     headers: exaHeaders(cfg),
     body: JSON.stringify({
@@ -148,8 +188,8 @@ async function exaSearch(cfg: Config, query: string): Promise<ExaResult[]> {
   return data.results ?? [];
 }
 
-async function exaContents(cfg: Config, url: string): Promise<string> {
-  const res = await fetch(`${cfg.exaBaseUrl ?? "https://api.exa.ai"}/contents`, {
+async function exaContents(cfg: Config, url: string, providerFetch: ResearchFetch): Promise<string> {
+  const res = await providerFetch(`${cfg.exaBaseUrl ?? "https://api.exa.ai"}/contents`, {
     method: "POST",
     headers: exaHeaders(cfg),
     body: JSON.stringify({ urls: [url], text: true }),
@@ -159,8 +199,12 @@ async function exaContents(cfg: Config, url: string): Promise<string> {
   return data.results?.[0]?.text ?? "";
 }
 
-async function perplexityAsk(cfg: Config, question: string): Promise<{ answer: string; sources: string[] }> {
-  const res = await fetch(`${cfg.perplexityBaseUrl ?? "https://api.perplexity.ai"}/chat/completions`, {
+async function perplexityAsk(
+  cfg: Config,
+  question: string,
+  providerFetch: ResearchFetch,
+): Promise<{ answer: string; sources: string[] }> {
+  const res = await providerFetch(`${cfg.perplexityBaseUrl ?? "https://api.perplexity.ai"}/chat/completions`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
